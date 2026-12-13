@@ -143,8 +143,9 @@ disconnect callbacks ignored, exponential backoff 60→300 s for background reco
 actions bypassing it, `_stopped` flag after unload, `status_snapshot()` never connects,
 `last_error` / `last_communication` / `last_seen`, Nearby tracked separately from Connected.
 
-Handshake (write-with-response): subscribe to `2ba6` → `"011i3"` to `2bbd` → `0x07` to `2bb2` →
-`0x01` to `2bbf` → wait 500 ms. Then: enable power notifications (`00 21 01`), configure
+Handshake (write-with-response): `"011i3"` to `2bbd` → `0x07` to `2bb2` → `0x01` to `2bbf` →
+subscribe to `2ba6` → wait 500 ms. (Hardware showed BB-8 refuses the subscription write with
+"Insufficient authorization" before the `011i3` unlock, so subscribing comes last, as in gobot.) Then: enable power notifications (`00 21 01`), configure
 collision detection (`02 12 …`), request version (`00 02`) and power state (`00 20`).
 
 ### 5.3 Send queue and keep-alive
