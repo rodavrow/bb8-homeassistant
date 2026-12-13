@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from homeassistant.components.select import SelectEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .api import BB8Error
+from .const import EVENT_MOODS_UPDATED
 from .entity import BB8Entity
 from .models import RuntimeData
 from .motion import MovementMode
@@ -45,6 +46,15 @@ class BehaviourSelect(BB8Entity, SelectEntity):
 
     def __init__(self, runtime: RuntimeData) -> None:
         super().__init__(runtime, "behaviour")
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+
+        @callback
+        def refresh(_event: Event) -> None:
+            self.async_write_ha_state()  # options come from the live mood library
+
+        self.async_on_remove(self.hass.bus.async_listen(EVENT_MOODS_UPDATED, refresh))
 
     @property
     def options(self) -> list[str]:

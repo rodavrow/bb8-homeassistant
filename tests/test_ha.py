@@ -46,9 +46,16 @@ class MetadataTests(unittest.TestCase):
         services = top_level_keys(services_yaml())
         self.assertEqual(
             set(services),
-            {"play_behaviour", "list_behaviours", "stop", "roll", "set_lights"},
+            {"play_behaviour", "list_behaviours", "stop", "roll", "set_lights",
+             "get_mood", "preview_mood", "draft_mood", "discard_draft", "play_mood"},
         )
         self.assertEqual(set(self.translations["services"]), set(services))
+        for service in services:
+            with self.subTest(service):
+                after = ("\n" + services_yaml()).split(f"\n{service}:", 1)[1]
+                block = re.split(r"^[a-z_]+:\s*$", after, maxsplit=1, flags=re.MULTILINE)[0]
+                fields = set(re.findall(r"^    ([a-z_]+):\s*$", block, flags=re.MULTILINE))
+                self.assertEqual(fields, set(self.translations["services"][service]["fields"]))
 
     def test_translations_cover_all_entities(self) -> None:
         pattern = re.compile(
@@ -180,6 +187,17 @@ class SelectTests(EntityHarness):
         controller.play_behaviour.assert_awaited_once_with("happy")
         self.assertEqual(entity.current_option, "idle")
         self.assertEqual(entity.options, ["idle", "happy", "sad"])
+
+    async def test_behaviour_select_refreshes_when_moods_change(self) -> None:
+        entity, _ = self.make("BehaviourSelect")
+        listened: dict[str, Any] = {}
+        entity.hass = SimpleNamespace(bus=SimpleNamespace(
+            async_listen=lambda event, cb: listened.setdefault(event, cb) and None or "unsub"))
+        writes: list[int] = []
+        entity.async_write_ha_state = lambda: writes.append(1)
+        await entity.async_added_to_hass()
+        listened["sphero_bb8_ble_moods_updated"](object())
+        self.assertEqual((writes, entity.removers), ([1], ["unsub"]))
 
 
 class SensorTests(EntityHarness):

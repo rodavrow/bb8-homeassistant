@@ -15,9 +15,16 @@ class _Entity:
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         self.written = 0
+        self.removers: list[Any] = []
 
     def async_write_ha_state(self) -> None:
         self.written += 1
+
+    async def async_added_to_hass(self) -> None:
+        return None
+
+    def async_on_remove(self, remover: Any) -> None:
+        self.removers.append(remover)
 
 
 class CoordinatorEntity(_Entity):
@@ -142,7 +149,7 @@ def stub_modules() -> dict[str, ModuleType]:
             UnitOfLength=SimpleNamespace(CENTIMETERS="cm"),
         ),
         "homeassistant.core": module("homeassistant.core", HomeAssistant=object,
-                                     callback=lambda f: f),
+                                     Event=object, callback=lambda f: f),
         "homeassistant.exceptions": module(
             "homeassistant.exceptions", HomeAssistantError=HomeAssistantError
         ),

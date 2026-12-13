@@ -28,6 +28,7 @@ CONNECT_TIMEOUT_S: Final = 30.0
 
 EVENT_BEHAVIOUR: Final = f"{DOMAIN}_behaviour"
 EVENT_COLLISION: Final = f"{DOMAIN}_collision"
+EVENT_MOODS_UPDATED: Final = f"{DOMAIN}_moods_updated"
 
 SERVICE_PLAY_BEHAVIOUR: Final = "play_behaviour"
 SERVICE_LIST_BEHAVIOURS: Final = "list_behaviours"
