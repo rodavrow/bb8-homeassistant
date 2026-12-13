@@ -33,7 +33,7 @@ class ModeLimits:
     # Collisions at or above this magnitude abort the behaviour; None never aborts.
     # Any collision still cuts the current roll short.
     collision_abort_magnitude: float | None
-    # Stretches each behaviour roll's duration (turns are not stretched).
+    # Stretches the whole mood in time (all tracks together).
     movement_scale: float = 1.0
 
 
@@ -177,6 +177,7 @@ class MotionController:
         self._sleep = sleep
         self._tracker = DisplacementTracker()
         self._bumped = False  # cuts the current roll short
+        self._active: RollPlan | None = None  # roll started by start_roll, not yet ended
         self._abort = False  # ends the behaviour at the next step
         self.selected_mode = MovementMode.TABLE_TOP
         self.heading = 0
@@ -224,11 +225,13 @@ class MotionController:
 
     def begin_behaviour(self) -> None:
         self._tracker.reset()
+        self._active = None
         self._bumped = self._abort = False
 
     def reset_session(self) -> None:
         """Forget per-connection state: BB-8's heading frame restarts with a new session."""
         self.heading = 0
+        self._active = None
         self._bumped = self._abort = False
 
     def notify_collision(self, report: CollisionReport) -> None:
@@ -270,6 +273,68 @@ class MotionController:
         self._tracker.commit(plan.speed, plan.heading, spent)
         self.check_collision()
         return True
+
+    async def start_roll(self, speed: int, heading: int, ms: int) -> bool:
+        """Start a roll without waiting; the caller ends it with :meth:`end_roll`.
+
+        ``ms`` is how long the caller means to roll: the mode's limits are applied to it,
+        and :attr:`roll_ms` says how long the roll may actually last. False if refused.
+        """
+        plan = plan_roll(self.limits, self._tracker, speed, heading, ms)
+        if plan is None:
+            return False
+        self._bumped = False
+        await self._send(protocol.roll(plan.speed, plan.heading))
+        self.heading = plan.heading
+        self._active = plan if plan.speed > 0 else None
+        return True
+
+    @property
+    def roll_ms(self) -> int | None:
+        """The longest the active roll may last, or None if no roll is active."""
+        return None if self._active is None else self._active.ms
+
+    async def end_roll(self, spent_ms: int, *, stop: bool = True) -> None:
+        """End the active roll after ``spent_ms`` and count its distance.
+
+        ``stop=False`` when the next motion command replaces the roll straight away.
+        """
+        active, self._active = self._active, None
+        if stop:
+            await self._send(protocol.stop(self.heading))
+        if active is not None:
+            self._tracker.commit(active.speed, active.heading, max(0, min(spent_ms, active.ms)))
+
+    async def turn_to(self, heading: int) -> bool:
+        """Turn in place to ``heading`` and hold it; False in Lights only."""
+        if self.limits.max_roll_ms <= 0:
+            return False
+        self.heading = heading % 360
+        await self._send(protocol.roll(0, self.heading))
+        return True
+
+    async def raw(self, left: int, right: int) -> bool:
+        """Drive the motors directly (Floor only), capped at the mode's raw power."""
+        cap = self.limits.raw_motor_power_cap
+        if cap is None:
+            return False
+        await self._send(protocol.raw_motors(max(-cap, min(cap, left)), max(-cap, min(cap, right))))
+        return True
+
+    async def stabilise(self) -> None:
+        """Switch self-balancing back on (raw motor commands switch it off)."""
+        await self._send(protocol.set_stabilisation(True))
+
+    async def level(self) -> bool:
+        return await self.center_head()
+
+    @property
+    def bumped(self) -> bool:
+        """A collision happened since the last roll started or :meth:`clear_bump`."""
+        return self._bumped
+
+    def clear_bump(self) -> None:
+        self._bumped = False
 
     async def turn(self, heading: int, ms: int) -> bool:
         """Turn in place to ``heading`` and hold for ``ms``."""

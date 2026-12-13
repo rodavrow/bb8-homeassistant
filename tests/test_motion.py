@@ -225,6 +225,65 @@ class MotionControllerTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(await self.motion.turn(90, 100))
 
 
+class NonBlockingMotionTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self) -> None:
+        self.transport = FakeTransport(OK)
+        self.motion = motion.MotionController(self.transport, FakeClock().sleep)
+
+    async def test_start_and_end_roll_commit_actual_time(self) -> None:
+        self.motion.begin_behaviour()
+        self.assertTrue(await self.motion.start_roll(30, 90, 500))
+        await self.motion.end_roll(250)
+        self.assertEqual(self.transport.sent, [protocol.roll(30, 90), protocol.stop(90)])
+        # 250 ms at 30 units = 6 cm used, so a further 375 ms (9 cm) still fits in 15 cm...
+        self.assertTrue(await self.motion.start_roll(30, 90, 375))
+        await self.motion.end_roll(375)
+        # ...and the budget is now spent.
+        self.assertFalse(await self.motion.start_roll(30, 90, 100))
+
+    async def test_start_roll_refused_over_budget(self) -> None:
+        self.motion.begin_behaviour()
+        self.assertTrue(await self.motion.start_roll(30, 0, 500))
+        await self.motion.end_roll(500)
+        self.assertFalse(await self.motion.start_roll(30, 0, 500))
+        self.assertEqual(self.transport.sent, [protocol.roll(30, 0), protocol.stop(0)])
+
+    async def test_start_roll_clamps_speed_to_current_mode(self) -> None:
+        self.assertTrue(await self.motion.start_roll(200, 0, 100))
+        self.assertEqual(self.transport.sent, [protocol.roll(30, 0)])
+
+    async def test_end_roll_without_stop_commits_for_back_to_back_rolls(self) -> None:
+        self.motion.begin_behaviour()
+        await self.motion.start_roll(30, 0, 500)
+        await self.motion.end_roll(500, stop=False)
+        self.assertFalse(await self.motion.start_roll(30, 0, 500))
+        self.assertEqual(self.transport.sent, [protocol.roll(30, 0)])
+
+    async def test_raw_refused_in_table_top(self) -> None:
+        self.assertFalse(await self.motion.raw(-50, 50))
+        self.motion.set_mode(Mode.FLOOR)
+        self.assertTrue(await self.motion.raw(-500, 500))
+        self.assertEqual(self.transport.sent, [protocol.raw_motors(-120, 120)])
+
+    async def test_turn_to_and_level_skipped_in_lights_only(self) -> None:
+        self.motion.set_mode(Mode.LIGHTS_ONLY)
+        self.assertFalse(await self.motion.turn_to(90))
+        self.assertFalse(await self.motion.level())
+        self.motion.set_mode(Mode.TABLE_TOP)
+        self.assertTrue(await self.motion.turn_to(90))
+        self.assertEqual((self.transport.sent, self.motion.heading),
+                         ([protocol.roll(0, 90)], 90))
+
+    async def test_stabilise_and_bump_flag(self) -> None:
+        await self.motion.stabilise()
+        self.assertEqual(self.transport.sent, [protocol.set_stabilisation(True)])
+        self.motion.set_mode(Mode.FLOOR)
+        self.motion.notify_collision(protocol.CollisionReport(50.0, 0))
+        self.assertTrue(self.motion.bumped)
+        self.motion.clear_bump()
+        self.assertFalse(self.motion.bumped)
+
+
 class MotionBoundaryTests(unittest.TestCase):
     def test_only_motion_module_uses_motion_encoders(self) -> None:
         offenders = []

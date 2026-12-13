@@ -16,6 +16,8 @@ from typing import Literal
 
 from ..lights import RGB, LightController
 from ..moods.compile import TABLE_TOP_WIGGLE_DEGREES, scaled_turn
+from ..moods.player import IDLE as IDLE
+from ..moods.player import BehaviourStatus as BehaviourStatus
 from ..motion import CollisionAbort, MotionController, MovementMode
 from .steps import (
     INTENSITY_FACTOR,
@@ -38,18 +40,6 @@ from .steps import (
 _LOGGER = logging.getLogger(__name__)
 
 FADE_STEP_MS = 60
-
-State = Literal["idle", "running", "finished", "cancelled", "failed"]
-
-
-@dataclass(frozen=True, slots=True)
-class BehaviourStatus:
-    state: State
-    behaviour: str | None
-    detail: str | None
-
-
-IDLE = BehaviourStatus("idle", None, None)
 
 
 class _TimeLimit(Exception):
