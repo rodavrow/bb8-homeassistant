@@ -98,6 +98,31 @@ While BB-8 is charging, or before it has reported its power state after
 connecting, it stays still and behaviours run their lights only. The range is an
 estimate (no position tracking yet), so it's a safety net, not a guarantee.
 
+### Calibrating movement
+
+Each mode has four settings under **Configuration** on BB-8's device page:
+
+| Setting | What it does | Table top | Floor |
+|---|---|---|---|
+| Top speed | Fastest BB-8 may go, as % of full speed | default 12%, up to 40% | default 71%, up to 100% |
+| Longest roll | Longest single roll, in seconds | default 0.5, up to 1.5 | default 2, up to 4 |
+| Distance budget | How far one behaviour may wander, in cm | default 15, up to 50 | default 300, up to 1000 |
+| Movement scale | Stretches each behaviour's rolls (not its turns) so it travels further | default 1, 0.5–4 | default 1, 0.5–4 |
+
+Values outside these bounds are refused, so even an automation or agent can't
+make Table top unsafe. Settings survive restarts; the movement mode itself
+still always starts in Table top.
+
+If behaviours only jiggle on the floor, raise **Floor movement scale** first
+(try 2–3). The emotional behaviours are short out-and-back gestures, and BB-8
+needs longer rolls to get going.
+
+**Agents:** these are ordinary `number` entities (for example
+`number.bb_8_floor_movement_scale`), set with the `number.set_value` action.
+An agent with MCP access to Home Assistant can read and change them like any
+other entity. With Home Assistant's built-in MCP server, the entities must be
+exposed to Assist (**Settings > Voice assistants > Expose**).
+
 ## Behaviours
 
 Each run of a behaviour varies a little, so repeats don't look canned.
@@ -183,6 +208,7 @@ response_variable: bb8
 | Behaviour status | `idle`/`running`/`finished`/`cancelled`/`failed`, with the behaviour and detail as attributes. |
 | Movement mode, Behaviour | Selects. Behaviour rests on Idle so the same one can be picked twice. |
 | Stay awake, Linger time | See [How it connects](#how-it-connects). |
+| Top speed, Longest roll, Distance budget, Movement scale (per mode) | See [Calibrating movement](#calibrating-movement). |
 | Wake, Sleep, Stop, Center head, Calibrate heading | Buttons. Sleep also turns Stay awake off. |
 | Firmware, Last error | Diagnostics. |
 

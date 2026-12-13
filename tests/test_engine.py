@@ -18,6 +18,7 @@ S = steps
 OK = protocol.PowerReport(protocol.PowerState.OK, 8.0)
 CHARGING = protocol.PowerReport(protocol.PowerState.CHARGING, 8.3)
 ROLL_CID = 0x30
+S_FLOOR = motion.MovementMode.FLOOR
 RGB_CID = 0x20
 
 
@@ -172,6 +173,13 @@ class EngineTests(EngineHarness):
         self.motion.notify_collision(protocol.CollisionReport(80.0, 0))
         await self.engine.wait()
         self.assertEqual((self.engine.status.detail, self.rolls()), ("collision", []))
+
+    async def test_movement_scale_stretches_rolls_but_not_turns(self) -> None:
+        self.motion.set_mode(S_FLOOR)
+        self.motion.set_limit(S_FLOOR, "movement_scale", 2.0)
+        await self.play(behaviour(S.Roll(0, 0.5, 400), S.Roll(90, 0, 300)))
+        # 400 ms roll doubled to 800 ms; the 300 ms turn (speed 0) is not stretched.
+        self.assertAlmostEqual(sum(self.clock.sleeps), 1.1)
 
     async def test_time_limit_ends_behaviour(self) -> None:
         await self.play(behaviour(S.Repeat(100, (S.Wait(1000),))))

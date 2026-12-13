@@ -58,6 +58,34 @@ class HomeAssistantError(Exception):
     pass
 
 
+class NumberMode(StrEnum):
+    BOX = "box"
+    SLIDER = "slider"
+
+
+class RestoreNumber(_Entity):
+    restored: float | None = None
+
+    async def async_added_to_hass(self) -> None:
+        return None
+
+    async def async_get_last_number_data(self) -> Any:
+        if self.restored is None:
+            return None
+        return SimpleNamespace(native_value=self.restored)
+
+
+@dataclass(frozen=True, kw_only=True)
+class NumberEntityDescription:
+    key: str
+    native_min_value: float = 0
+    native_max_value: float = 100
+    native_step: float = 1
+    native_unit_of_measurement: Any = None
+    entity_category: Any = None
+    mode: Any = None
+
+
 class SensorDeviceClass(StrEnum):
     BATTERY = "battery"
     VOLTAGE = "voltage"
@@ -93,6 +121,11 @@ def stub_modules() -> dict[str, ModuleType]:
             ATTR_BRIGHTNESS="brightness", ATTR_RGB_COLOR="rgb_color",
             ColorMode=ColorMode, LightEntity=_Entity,
         ),
+        "homeassistant.components.number": module(
+            "homeassistant.components.number",
+            NumberEntity=_Entity, NumberEntityDescription=NumberEntityDescription,
+            NumberMode=NumberMode, RestoreNumber=RestoreNumber,
+        ),
         "homeassistant.components.sensor": module(
             "homeassistant.components.sensor",
             SensorDeviceClass=SensorDeviceClass, SensorEntity=_Entity,
@@ -105,6 +138,8 @@ def stub_modules() -> dict[str, ModuleType]:
         "homeassistant.const": module(
             "homeassistant.const", EntityCategory=EntityCategory, PERCENTAGE="%",
             UnitOfElectricPotential=SimpleNamespace(VOLT="V"),
+            UnitOfTime=SimpleNamespace(MINUTES="min", SECONDS="s"),
+            UnitOfLength=SimpleNamespace(CENTIMETERS="cm"),
         ),
         "homeassistant.core": module("homeassistant.core", HomeAssistant=object,
                                      callback=lambda f: f),

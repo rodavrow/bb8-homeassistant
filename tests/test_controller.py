@@ -157,6 +157,12 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         self.api.drop()
         self.assertEqual((task.cancelled(), self.events), (True, []))
 
+    async def test_set_movement_limit_updates_motion_and_refreshes_entities(self) -> None:
+        floor = self.motion_module.MovementMode.FLOOR
+        self.controller.set_movement_limit(floor, "displacement_budget_cm", 600)
+        self.assertEqual(self.controller.motion.limits_for(floor).displacement_budget_cm, 600)
+        self.assertIn(("state", {}), self.events)
+
     async def test_stop_while_disconnected_does_not_wake_bb8(self) -> None:
         self.api.connected = False
         await self.controller.stop()

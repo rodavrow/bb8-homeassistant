@@ -168,6 +168,28 @@ class MotionControllerTests(unittest.IsolatedAsyncioTestCase):
         await self.motion.stop()
         self.assertEqual(self.transport.urgent, [protocol.stop()])
 
+    async def test_floor_limits_can_be_tuned_and_apply_to_rolls(self) -> None:
+        self.motion.set_mode(Mode.FLOOR)
+        self.motion.set_limit(Mode.FLOOR, "speed_cap", 255)
+        self.motion.set_limit(Mode.FLOOR, "max_roll_ms", 4000)
+        self.motion.set_limit(Mode.FLOOR, "displacement_budget_cm", 1000)
+        await self.motion.roll(255, 0, 4000)
+        self.assertEqual(self.transport.sent[0], protocol.roll(255, 0))
+        self.assertAlmostEqual(sum(self.clock.sleeps), 4.0)
+
+    async def test_table_top_limits_cannot_exceed_hard_bounds(self) -> None:
+        for name, value in (("speed_cap", 103), ("max_roll_ms", 1501),
+                            ("displacement_budget_cm", 51), ("movement_scale", 4.1)):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                self.motion.set_limit(Mode.TABLE_TOP, name, value)
+        self.assertEqual(self.motion.limits_for(Mode.TABLE_TOP), motion.LIMITS[Mode.TABLE_TOP])
+
+    async def test_lights_only_and_unknown_limits_are_not_tunable(self) -> None:
+        with self.assertRaises(ValueError):
+            self.motion.set_limit(Mode.LIGHTS_ONLY, "speed_cap", 10)
+        with self.assertRaises(ValueError):
+            self.motion.set_limit(Mode.FLOOR, "raw_motor_power_cap", 200)
+
     async def test_stop_always_sent_even_in_lights_only(self) -> None:
         self.transport.power_fresh = False
         await self.motion.stop()

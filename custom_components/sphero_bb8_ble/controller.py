@@ -235,6 +235,11 @@ class BB8Controller:
     def set_mode(self, mode: MovementMode) -> None:
         self.motion.set_mode(mode)
 
+    def set_movement_limit(self, mode: MovementMode, name: str, value: float) -> None:
+        """Tune a mode's speed, roll time, distance budget or movement scale."""
+        self.motion.set_limit(mode, name, value)
+        self._emit("state", {})
+
     async def set_stay_awake(self, on: bool) -> None:
         await self.api.async_set_stay_awake(on)
 
