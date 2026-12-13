@@ -3,6 +3,8 @@
 Keeps the 0.1.0 engine's rules: one run at a time (start and cancel serialised), whether
 motion is allowed is decided at start, cleanup sends never reconnect, and the user's lights
 are restored at the end. Limits are applied at compile time and again by MotionController.
+The one-run-at-a-time design (manual commands cancel it) follows the script executor in
+Stephen Cross's bb8-esphome (MIT); the timelines grew out of its motion-script design.
 """
 
 from __future__ import annotations

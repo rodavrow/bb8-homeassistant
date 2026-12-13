@@ -16,10 +16,11 @@ component:
 - keep-alive and packet spacing
 - battery voltage mapping
 
-The step-based behaviour engine follows its motion-script design. The
-`droid_wake`, `shimmy`, `rainbow_dance`, `panic_spin`, `figure_eight`,
-`patrol_circle`, `droid_charge` and `motor_wiggle` behaviours are adapted from
-its example scripts.
+The mood timelines grew out of its motion-script design (which the 0.1.0 step
+engine followed), and the mood player's one-run-at-a-time design, where manual
+commands cancel the run, follows its script executor. The `droid_wake`,
+`shimmy`, `rainbow_dance`, `panic_spin`, `figure_eight`, `patrol_circle`,
+`droid_charge` and `motor_wiggle` moods are adapted from its example scripts.
 
 ```
 MIT License
