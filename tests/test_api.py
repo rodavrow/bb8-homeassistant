@@ -47,7 +47,11 @@ class FakeClient:
         )
 
     async def start_notify(self, uuid: str, callback: Any) -> None:
+        # Like real BB-8 hardware: the CCCD write is refused until the anti-DOS unlock.
+        if not any(written == protocol.CHAR_ANTI_DOS for written, _, _ in self.writes):
+            raise FakeBleakError("Insufficient authorization")
         self.notify_uuid = uuid
+        self.notify_after_writes = len(self.writes)
         self.callback = callback
 
     def push(self, data: bytes) -> None:
@@ -142,9 +146,9 @@ class HandshakeTests(ApiHarness):
         )
         self.assertIn(0.5, self.clock.sleeps)
 
-    async def test_handshake_waits_200ms_after_subscribing(self) -> None:
+    async def test_regression_subscribes_only_after_unlock_tx_power_and_wake(self) -> None:
         await self.api.async_connect()
-        self.assertEqual(self.clock.sleeps[0], 0.2)
+        self.assertEqual((self.api.is_connected, self.client.notify_after_writes), (True, 3))
 
     async def test_unanswered_reply_handlers_expire(self) -> None:
         self.client_replies_version = False

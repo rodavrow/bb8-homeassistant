@@ -34,7 +34,6 @@ from .const import (
     LINGER_DEFAULT_S,
     LINGER_MAX_S,
     LINGER_MIN_S,
-    NOTIFY_SETTLE_S,
     PACKET_SPACING_S,
     POWER_POLL_S,
     REPLY_TTL_S,
@@ -345,8 +344,10 @@ class BB8Api:
         def received(_handle: Any, data: bytearray) -> None:
             self._on_notify(client, bytes(data))
 
-        await client.start_notify(protocol.CHAR_RESPONSES, received)
-        await self._sleep(NOTIFY_SETTLE_S)
+        # Unlock first: BB-8 refuses the notification (CCCD) write with "Insufficient
+        # authorization" until the anti-DOS string is written. bb8-esphome subscribes first
+        # only because ESP-IDF's register_for_notify never writes to the device; gobot,
+        # whose subscribe does, unlocks first as here (confirmed on hardware).
         for uuid, value in (
             (protocol.CHAR_ANTI_DOS, protocol.ANTI_DOS_UNLOCK),
             (protocol.CHAR_TX_POWER, protocol.TX_POWER_VALUE),
@@ -354,6 +355,8 @@ class BB8Api:
         ):
             async with asyncio.timeout(GATT_TIMEOUT_S):
                 await client.write_gatt_char(uuid, value, response=True)
+        async with asyncio.timeout(GATT_TIMEOUT_S):
+            await client.start_notify(protocol.CHAR_RESPONSES, received)
         await self._sleep(HANDSHAKE_SETTLE_S)
 
     async def _post_connect_locked(self) -> None:
