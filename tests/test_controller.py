@@ -1,0 +1,208 @@
+"""Controller facade tests with a fake connection layer."""
+
+from __future__ import annotations
+
+import random
+import sys
+import unittest
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import patch
+
+from fakes import FakeClock, load, module, unload_all
+
+OK_STATE = 2
+
+
+class FakeApi:
+    def __init__(self, protocol: Any, errors: Any) -> None:
+        self.protocol = protocol
+        self.errors = errors
+        self.sent: list[Any] = []
+        self.power = protocol.PowerReport(protocol.PowerState.OK, 8.0)
+        self.power_fresh = True
+        self.connected = True
+        self.reachable = True
+        self.stay_awake = False
+        self.linger = 180
+        self.slept = False
+        self.disconnect_listeners: list[Any] = []
+        self.collision_listeners: list[Any] = []
+
+    @property
+    def charging(self) -> bool:
+        return self.power.state is self.protocol.PowerState.CHARGING
+
+    async def send(self, command: Any, *, want_reply: bool = False) -> None:
+        if not self.connected:
+            await self.async_connect()
+        self.sent.append(command)
+
+    async def async_connect(self) -> None:
+        if not self.reachable:
+            raise self.errors.BB8NotFoundError("BB-8 AA is not reachable")
+        self.connected = True
+
+    async def async_wake(self) -> None:
+        await self.async_connect()
+
+    async def async_sleep(self) -> None:
+        self.slept = True
+        self.stay_awake = False
+        self.drop()
+
+    async def async_set_stay_awake(self, on: bool) -> None:
+        self.stay_awake = on
+
+    def set_linger_seconds(self, seconds: int) -> None:
+        self.linger = seconds
+
+    async def async_shutdown(self) -> None:
+        self.connected = False
+
+    def add_disconnect_listener(self, listener: Any) -> Any:
+        self.disconnect_listeners.append(listener)
+        return lambda: None
+
+    def add_collision_listener(self, listener: Any) -> Any:
+        self.collision_listeners.append(listener)
+        return lambda: None
+
+    def drop(self) -> None:
+        self.connected = False
+        self.power_fresh = False
+        for listener in self.disconnect_listeners:
+            listener()
+
+
+class ControllerTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self) -> None:
+        stubs = {
+            "bleak": module("bleak", BleakClient=object),
+            "bleak.exc": module("bleak.exc", BleakError=type("BleakError", (Exception,), {})),
+            "bleak_retry_connector": module(
+                "bleak_retry_connector", establish_connection=None,
+                BleakClientWithServiceCache=object,
+            ),
+            "homeassistant": module("homeassistant"),
+            "homeassistant.components": module(
+                "homeassistant.components", bluetooth=SimpleNamespace()
+            ),
+            "homeassistant.core": module("homeassistant.core", HomeAssistant=object),
+        }
+        patcher = patch.dict(sys.modules, stubs)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(unload_all)
+        unload_all()
+        self.protocol = load("protocol")
+        self.api_module = load("api")
+        self.motion_module = load("motion")
+        self.steps = load("behaviours.steps")
+        controller_module = load("controller")
+        self.clock = FakeClock()
+        self.api = FakeApi(self.protocol, self.api_module)
+        self.events: list[tuple[str, dict[str, Any]]] = []
+        self.controller = controller_module.BB8Controller(
+            self.api, sleep=self.clock.sleep, clock=self.clock,
+            rng_factory=lambda: random.Random(3),
+        )
+        self.controller.set_listener(lambda kind, payload: self.events.append((kind, payload)))
+
+    async def test_play_behaviour_when_unreachable_fails_cleanly(self) -> None:
+        self.api.connected = False
+        self.api.reachable = False
+        with self.assertRaises(self.api_module.BB8Error) as caught:
+            await self.controller.play_behaviour("happy")
+        self.assertIn("not reachable", str(caught.exception))
+        self.assertEqual(self.controller.status.state, "failed")
+        self.assertEqual(self.controller.status.behaviour, "happy")
+
+    async def test_disconnect_mid_behaviour_resets_mode_and_fails(self) -> None:
+        self.controller.set_mode(self.motion_module.MovementMode.FLOOR)
+        await self.controller.play_behaviour("sad")
+        await self.clock.sleep(0)
+        self.api.drop()
+        await self.controller.async_wait_idle()
+        self.assertEqual(self.controller.status.state, "failed")
+        self.assertEqual(self.controller.status.detail, "disconnected")
+        self.assertEqual(self.controller.motion.selected_mode, self.motion_module.MovementMode.TABLE_TOP)
+
+    async def test_floor_only_behaviour_rejected_in_table_top(self) -> None:
+        with self.assertRaises(self.api_module.BB8Error) as caught:
+            await self.controller.play_behaviour("panic_spin")
+        self.assertIn("Floor mode", str(caught.exception))
+        self.assertIn("Table top", str(caught.exception))
+
+    async def test_unknown_behaviour_raises(self) -> None:
+        with self.assertRaises(self.api_module.BB8Error) as caught:
+            await self.controller.play_behaviour("moonwalk")
+        self.assertIn("list_behaviours", str(caught.exception))
+
+    async def test_manual_light_cancels_behaviour(self) -> None:
+        await self.controller.play_behaviour("thinking")
+        await self.clock.sleep(0)
+        await self.controller.set_main_light(rgb=(1, 2, 3), brightness=255, on=True)
+        self.assertEqual(self.controller.status.state, "cancelled")
+        self.assertEqual(self.api.sent[-1], self.protocol.set_rgb(1, 2, 3))
+
+    async def test_roll_clamped_and_stopped(self) -> None:
+        await self.controller.roll(heading=90, speed_percent=100, duration_s=5)
+        rolls = [c for c in self.api.sent if c.cid == 0x30]
+        self.assertEqual(rolls, [self.protocol.roll(30, 90), self.protocol.stop()])
+
+    async def test_roll_refused_while_charging_explains_why(self) -> None:
+        self.api.power = self.protocol.PowerReport(self.protocol.PowerState.CHARGING, 8.3)
+        with self.assertRaises(self.api_module.BB8Error) as caught:
+            await self.controller.roll(heading=0, speed_percent=50, duration_s=1)
+        self.assertIn("charging", str(caught.exception).lower())
+
+    async def test_calibrate_sends_set_heading_only_when_experimental(self) -> None:
+        await self.controller.calibrate_heading()
+        self.assertNotIn(0x01, [c.cid for c in self.api.sent if c.did == 0x02])
+        self.controller.experimental = True
+        await self.controller.calibrate_heading()
+        self.assertEqual(self.api.sent[-1], self.protocol.set_heading(0))
+
+    async def test_list_behaviours_hides_floor_only_in_table_top(self) -> None:
+        names = {item["name"] for item in self.controller.list_behaviours()}
+        self.assertNotIn("panic_spin", names)
+        self.assertIn("happy", names)
+        self.controller.set_mode(self.motion_module.MovementMode.FLOOR)
+        names = {item["name"] for item in self.controller.list_behaviours()}
+        self.assertIn("panic_spin", names)
+        entry = next(i for i in self.controller.list_behaviours() if i["name"] == "happy")
+        self.assertEqual(set(entry), {"name", "description", "tags", "moves", "floor_only"})
+
+    async def test_mode_resets_to_table_top_on_disconnect(self) -> None:
+        self.controller.set_mode(self.motion_module.MovementMode.FLOOR)
+        self.api.drop()
+        self.assertEqual(self.controller.motion.selected_mode, self.motion_module.MovementMode.TABLE_TOP)
+
+    async def test_behaviour_events_emitted(self) -> None:
+        await self.controller.play_behaviour("agree")
+        await self.controller.engine.wait()
+        states = [p["state"] for kind, p in self.events if kind == "behaviour"]
+        self.assertEqual(states[0], "running")
+        self.assertEqual(states[-1], "finished")
+
+    async def test_collision_emits_event(self) -> None:
+        for listener in self.api.collision_listeners:
+            listener(self.protocol.CollisionReport(12.5, 7))
+        self.assertIn(("collision", {"magnitude": 12.5, "speed": 7}), self.events)
+
+    async def test_sleep_cancels_behaviour_and_sleeps(self) -> None:
+        await self.controller.play_behaviour("thinking")
+        await self.clock.sleep(0)
+        await self.controller.sleep()
+        self.assertTrue(self.api.slept)
+        self.assertFalse(self.controller.engine.running)
+
+    async def test_waits_for_fresh_power_before_starting(self) -> None:
+        self.api.power_fresh = False
+        await self.controller.play_behaviour("agree")
+        self.assertGreaterEqual(sum(self.clock.sleeps), 1.0)
+
+
+if __name__ == "__main__":
+    unittest.main()

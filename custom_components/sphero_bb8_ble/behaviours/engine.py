@@ -127,6 +127,10 @@ class BehaviourEngine:
         self._publish(BehaviourStatus("running", behaviour.name, None))
         self._task = asyncio.create_task(self._execute(run), name=f"bb8 {behaviour.name}")
 
+    def report_failure(self, behaviour: str, detail: str) -> None:
+        """Record a behaviour that could not start (for example, BB-8 unreachable)."""
+        self._publish(BehaviourStatus("failed", behaviour, detail))
+
     async def wait(self) -> None:
         """Wait for the running behaviour, if any, to end."""
         if self._task is not None:
