@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 import random
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -195,8 +196,15 @@ class _Limiter:
     def __init__(self, cap: int) -> None:
         self.cap = cap
         self.warnings: list[PlanWarning] = []
+        self._seen: set[tuple[str, int, str]] = set()
 
     def warn(self, item: _Placed, message: str, time_ms: int | None = None) -> None:
+        """Warn once per clip and kind of cut: a repeated clip would otherwise warn for every
+        pass, flooding an agent's preview with thousands of identical lines."""
+        key = (item.track, item.index, re.sub(r"\d+", "N", message))
+        if key in self._seen:
+            return
+        self._seen.add(key)
         when = item.begin if time_ms is None else time_ms
         self.warnings.append(PlanWarning(when, item.track, item.index, message))
 

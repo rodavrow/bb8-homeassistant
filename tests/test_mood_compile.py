@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import re
 import unittest
 from typing import Any
 
@@ -238,3 +239,38 @@ class LimitProperties(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ExtremeMoodTests(unittest.TestCase):
+    """Review Focus 1: an agent-written mood at the edges of every rule, in Table top."""
+
+    MOOD = {
+        "schema": 1, "name": "extreme", "description": "Everything at once.",
+        "variants": [{
+            "motion": [{"start": i * 300, "duration": 200, "type": "roll", "speed": 1,
+                        "turn": {"min": -180, "max": 180}} for i in range(100)],
+            "main": [{"start": i * 300, "duration": 250, "type": "color", "color": "red",
+                      "transition": "fade"} for i in range(100)],
+            "aim": [{"start": i * 300, "duration": 250, "type": "level", "brightness": 255,
+                     "transition": "pulse", "count": 3} for i in range(100)],
+            "repeats": [{"from": 0, "to": 3000, "count": 10}],
+        }],
+    }
+
+    def test_regression_extreme_mood_respects_limits_warning_once_per_clip(self) -> None:
+        limits = TABLE
+        plan = compiler.compile_mood(model.parse_mood(self.MOOD), limits=limits,
+                                     mode=Mode.TABLE_TOP,
+                                     intensity=compiler.Intensity.BIG, seed=1)
+        self.assertLessEqual(plan.duration_ms, limits.max_behaviour_ms)
+        for planned in plan.motion:
+            self.assertLessEqual(planned.speed, limits.speed_cap)
+            if planned.kind == "roll":
+                self.assertLessEqual(planned.end - planned.start, limits.max_roll_ms)
+        keys = [(w.track, w.clip, re.sub(r"\d+", "N", w.message)) for w in plan.warnings]
+        self.assertEqual(len(keys), len(set(keys)), "one warning per clip and kind of cut")
+        # Clips 10-99 start after the repeated span, past the 15 s cap: each says so.
+        for track in ("motion", "main", "aim"):
+            cut = {w.clip for w in plan.warnings
+                   if w.track == track and w.message == "cut by run-time limit"}
+            self.assertTrue(set(range(10, 100)) <= cut, track)
