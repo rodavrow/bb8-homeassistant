@@ -65,6 +65,18 @@ class EngineTests(EngineHarness):
         await self.play(behaviour(S.Roll(0, 0.9, 300), S.Roll(180, 0.9, 300)), S.Intensity.BIG)
         self.assertTrue(all(c.data[0] <= 30 for c in self.rolls()))
 
+    async def test_reverse_roll_returns_without_scaling(self) -> None:
+        await self.play(
+            behaviour(S.Roll(20, 0.5, 300), S.Roll(20, 0.5, 300, reverse=True)), S.Intensity.BIG
+        )
+        headings = [(c.data[1] << 8) | c.data[2] for c in self.rolls()]
+        self.assertEqual(headings, [26, 206])
+
+    async def test_directions_beyond_90_degrees_are_not_scaled(self) -> None:
+        item = behaviour(S.Roll(60, 0, 100), S.Roll(120, 0, 100), S.Roll(300, 0, 100))
+        await self.play(item, S.Intensity.BIG)
+        self.assertEqual(self.turns(), [78, 120, 300])
+
     async def test_subtle_intensity_scales_down(self) -> None:
         await self.play(behaviour(S.Roll(0, 1.0, 300), S.Roll(180, 1.0, 300)), S.Intensity.SUBTLE)
         self.assertEqual([c.data[0] for c in self.rolls()], [18, 18])

@@ -38,8 +38,16 @@ _LOGGER = logging.getLogger(__name__)
 
 FADE_STEP_MS = 60
 TABLE_TOP_WIGGLE_DEGREES = 30
+GESTURE_LIMIT_DEGREES = 90
 
 State = Literal["idle", "running", "finished", "cancelled", "failed"]
+
+
+def _scaled_turn(turn: float, factor: float) -> float:
+    """Intensity enlarges gestures (up to 90 degrees); larger offsets are directions."""
+    if abs(turn) > GESTURE_LIMIT_DEGREES:
+        return turn
+    return max(-GESTURE_LIMIT_DEGREES, min(GESTURE_LIMIT_DEGREES, turn * factor))
 
 
 @dataclass(frozen=True, slots=True)
@@ -182,14 +190,14 @@ class BehaviourEngine:
     async def _step(self, step: Step, run: _Run, sign: int) -> None:
         lights_only = self._motion.effective_mode is MovementMode.LIGHTS_ONLY
         match step:
-            case Roll(turn=turn, speed=speed, ms=ms):
+            case Roll(turn=turn, speed=speed, ms=ms, reverse=reverse):
                 duration = round(resolve(ms, run.rng))
-                offset = round(resolve(turn, run.rng) * run.factor) * sign
+                offset = round(_scaled_turn(resolve(turn, run.rng), run.factor)) * sign
                 fraction = min(1.0, resolve(speed, run.rng) * run.factor)
                 if lights_only:
                     await self._wait_ms(duration)
                     return
-                heading = (run.base_heading + offset) % 360
+                heading = (run.base_heading + offset + (180 if reverse else 0)) % 360
                 roll_speed = round(fraction * self._motion.limits.speed_cap)
                 if not await self._motion.roll(roll_speed, heading, duration):
                     self.refusals += 1

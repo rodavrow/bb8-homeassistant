@@ -22,11 +22,14 @@ class Roll:
     """Roll towards ``turn`` degrees from the starting heading.
 
     ``speed`` is a fraction of the active mode's speed cap; 0 turns in place.
+    ``reverse`` adds an unscaled 180 degrees, so out-and-back pairs return home
+    whatever the intensity.
     """
 
     turn: Num
     speed: Num
     ms: Num
+    reverse: bool = False
 
 
 @dataclass(frozen=True, slots=True)
