@@ -4,6 +4,38 @@ All notable changes to this integration are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.0] - 2026-12-13
+
+First release. It brings together the four development pre-releases below; see
+them for details.
+
+### Added
+
+- **Direct Bluetooth control of BB-8** through Home Assistant's adapters and
+  ESPHome Bluetooth proxies. Connects only when needed, with an optional **Stay
+  awake** switch.
+- **Setup that finds BB-8** without its name, which most proxies can't see.
+  Devices advertising the Sphero service are listed as **Sphero**, and manual
+  address entry is always offered. Setup checks the device is a BB-8 before
+  adding it.
+- **Movement modes.** **Table top** (the default, always restored on start),
+  **Floor** and **Lights only**, with collision handling and hard safety limits.
+- **Movement calibration.** Top speed, longest roll, distance budget and
+  movement scale for each mode, as configuration entities that agents can adjust.
+- **Behaviours:** 19 emotional behaviours plus 8 adapted routines, with
+  variation and intensity.
+- **Actions** `play_behaviour`, `list_behaviours`, `stop`, `roll` and
+  `set_lights`, plus **events** for behaviours and collisions.
+- **Lights, sensors, buttons and switches.** BB-8 sleeps when Home Assistant
+  shuts down.
+
+### Confirmed on hardware
+
+- BB-8 advertises as `BB-` plus the last four characters of its Bluetooth
+  address.
+- The connection handshake must unlock BB-8 before subscribing to replies (fixed
+  in 0.1.0-dev.3).
+
 ## [0.1.0-dev.4] - 2026-12-13
 
 ### Added

@@ -9,9 +9,10 @@ and automations a set of behaviours to act out: happy, curious, scared,
 greeting and so on. Each one is made from movement and light, and safety limits
 stop BB-8 driving off a table.
 
-> **Status: development pre-release (0.1.0-dev.1).** The protocol details come
-> from a hardware-verified ESPHome project. This integration itself still needs
-> testing on real hardware: see the [hardware test checklist](#hardware-test-checklist).
+> **Status: early release (0.1.0).** Setup, connecting, lights and movement have
+> worked on a real BB-8, and the protocol details come from a hardware-verified
+> ESPHome project. Much of the [hardware test checklist](#hardware-test-checklist)
+> is still open, so expect tuning and fixes.
 
 > **Safety:** Table top mode reduces the risk of a fall. It does not make a
 > table edge safe. Keep BB-8 well away from edges, stairs and pets' water bowls.
@@ -34,10 +35,9 @@ then restart.
 
 ### Getting development pre-releases
 
-Releases named `vX.Y.Z-dev.N` are pre-releases. To see and install them, turn on
-**Show beta versions** for this repository: open the repository in
-Marketplace/HACS, choose **⋮ > Redownload**, and turn on beta versions. Updates
-then appear like any other.
+Releases named `vX.Y.Z-dev.N` are pre-releases for testing. Normal releases
+don't need them. To try one, open the repository in Marketplace/HACS, choose
+**⋮ > Redownload**, and turn on beta versions.
 
 ## Set up
 
@@ -286,15 +286,15 @@ notes live in `docs/superpowers/`.
 ## Releasing
 
 1. Update `version` in `custom_components/sphero_bb8_ble/manifest.json` (for
-   example `0.1.0-dev.2`) and add a matching `## [0.1.0-dev.2]` section to
-   `CHANGELOG.md`.
+   example `0.1.1`, or `0.2.0-dev.1` for a pre-release) and add a matching
+   `## [0.1.1]` section to `CHANGELOG.md`.
 2. Commit and merge to `main`, then wait for the **Validate** workflow to pass.
 3. Tag and publish. Dev versions are pre-releases; leave out `--prerelease` for
    a stable release.
 
    ```bash
-   git tag v0.1.0-dev.2 && git push origin v0.1.0-dev.2
-   gh release create v0.1.0-dev.2 --prerelease --title v0.1.0-dev.2 --notes-file <notes>
+   git tag v0.1.1 && git push origin v0.1.1
+   gh release create v0.1.1 --title v0.1.1 --notes-file <notes>
    ```
 
 ## Credits
