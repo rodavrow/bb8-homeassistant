@@ -175,6 +175,14 @@ class BB8Controller:
         so entity state stays true; only a new main-light setting skips the restore."""
         await self.engine.cancel(restore=restore_lights)
 
+    def _why_still(self) -> str:
+        """Why the effective mode is Lights only, in words a user can act on."""
+        if self.api.charging:
+            return "it is charging"
+        if not self.api.power_fresh:
+            return "it hasn't reported its power state yet; try again in a moment"
+        return "it is in Lights only mode"
+
     async def stop(self) -> None:
         await self._interrupt()
         await self.motion.stop()
@@ -185,8 +193,7 @@ class BB8Controller:
         limits = self.motion.limits
         mode = self.motion.effective_mode
         if mode is MovementMode.LIGHTS_ONLY:
-            reason = "charging" if self.api.charging else "in Lights only mode"
-            raise BB8Error(f"BB-8 can't move right now: it is {reason}.")
+            raise BB8Error(f"BB-8 can't move right now: {self._why_still()}.")
         self.motion.begin_behaviour()
         speed = round(max(0.0, min(100.0, speed_percent)) / 100 * limits.speed_cap)
         ms = round(max(0.0, duration_s) * 1000)
@@ -207,7 +214,7 @@ class BB8Controller:
         await self._interrupt()
         await self._ready()
         if not await self.motion.center_head():
-            raise BB8Error("BB-8 can't level its head while charging or in Lights only mode.")
+            raise BB8Error(f"BB-8 can't level its head right now: {self._why_still()}.")
 
     async def calibrate_heading(self) -> None:
         """Aim aid: aim LED on, main LED off; adopt heading 0 if experimental."""

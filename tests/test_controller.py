@@ -182,6 +182,12 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         rolls = [c for c in self.api.sent if c.cid == 0x30]
         self.assertEqual(rolls, [self.protocol.roll(30, 90), self.protocol.stop(90)])
 
+    async def test_roll_before_power_report_says_so(self) -> None:
+        self.api.power_fresh = False
+        with self.assertRaises(self.api_module.BB8Error) as caught:
+            await self.controller.roll(heading=0, speed_percent=50, duration_s=1)
+        self.assertIn("hasn't reported its power state yet", str(caught.exception))
+
     async def test_roll_refused_while_charging_explains_why(self) -> None:
         self.api.power = self.protocol.PowerReport(self.protocol.PowerState.CHARGING, 8.3)
         with self.assertRaises(self.api_module.BB8Error) as caught:
