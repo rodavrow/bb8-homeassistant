@@ -30,14 +30,20 @@ class ModeLimits:
     max_behaviour_ms: int
     displacement_budget_cm: float
     raw_motor_power_cap: int | None
-    abort_on_collision: bool
+    # Collisions at or above this magnitude abort the behaviour; None never aborts.
+    # Any collision still cuts the current roll short.
+    collision_abort_magnitude: float | None
 
+
+# Collision magnitudes use the accelerometer units BB-8 reports; detection is configured
+# at 100 (protocol.configure_collision), so 2.5x that counts as a hard hit. Tune on hardware.
+FLOOR_HARD_COLLISION = 250.0
 
 LIMITS: Mapping[MovementMode, ModeLimits] = MappingProxyType(
     {
-        MovementMode.TABLE_TOP: ModeLimits(30, 500, 15_000, 15.0, None, True),
-        MovementMode.FLOOR: ModeLimits(180, 2_000, 60_000, 300.0, 120, False),
-        MovementMode.LIGHTS_ONLY: ModeLimits(0, 0, 60_000, 0.0, None, True),
+        MovementMode.TABLE_TOP: ModeLimits(30, 500, 15_000, 15.0, None, 0.0),
+        MovementMode.FLOOR: ModeLimits(180, 2_000, 60_000, 300.0, 120, FLOOR_HARD_COLLISION),
+        MovementMode.LIGHTS_ONLY: ModeLimits(0, 0, 60_000, 0.0, None, None),
     }
 )
 
@@ -144,7 +150,8 @@ class MotionController:
         self._transport = transport
         self._sleep = sleep
         self._tracker = DisplacementTracker()
-        self._collided = False
+        self._bumped = False  # cuts the current roll short
+        self._abort = False  # ends the behaviour at the next step
         self.selected_mode = MovementMode.TABLE_TOP
         self.heading = 0
 
@@ -168,16 +175,29 @@ class MotionController:
 
     def begin_behaviour(self) -> None:
         self._tracker.reset()
-        self._collided = False
+        self._bumped = self._abort = False
+
+    def reset_session(self) -> None:
+        """Forget per-connection state: BB-8's heading frame restarts with a new session."""
+        self.heading = 0
+        self._bumped = self._abort = False
 
     def notify_collision(self, report: CollisionReport) -> None:
-        self._collided = True
+        self._bumped = True
+        threshold = self.limits.collision_abort_magnitude
+        if threshold is not None and report.magnitude >= threshold:
+            self._abort = True
+
+    def check_collision(self) -> None:
+        """Raise CollisionAbort if a collision since the behaviour began calls for it."""
+        if self._abort:
+            raise CollisionAbort
 
     async def _hold(self, ms: int) -> int:
         """Wait ``ms``, returning early on a collision; returns the time spent."""
         remaining = ms / 1000
         spent = 0.0
-        while remaining > 0 and not self._collided:
+        while remaining > 0 and not (self._bumped or self._abort):
             step = min(_COLLISION_POLL_S, remaining)
             await self._sleep(step)
             remaining -= step
@@ -190,17 +210,16 @@ class MotionController:
         plan = plan_roll(limits, self._tracker, speed, heading, ms)
         if plan is None:
             return False
-        self._collided = False
+        self._bumped = False
         await self._send(protocol.roll(plan.speed, plan.heading))
         self.heading = plan.heading
         try:
             spent = await self._hold(plan.ms)
         finally:
             if plan.speed > 0:
-                await self._send(protocol.stop())
+                await self._send(protocol.stop(plan.heading))
         self._tracker.commit(plan.speed, plan.heading, spent)
-        if self._collided and limits.abort_on_collision:
-            raise CollisionAbort
+        self.check_collision()
         return True
 
     async def turn(self, heading: int, ms: int) -> bool:
@@ -220,7 +239,9 @@ class MotionController:
             await self._send(protocol.raw_motors(power, -power))
             await self._sleep(half / 1000)
         finally:
-            await self._send(protocol.stop())
+            await self._send(protocol.stop(self.heading))
+            # Raw motor commands switch self-balancing off; switch it back on.
+            await self._send(protocol.set_stabilisation(True))
         return True
 
     async def center_head(self) -> bool:
@@ -235,5 +256,5 @@ class MotionController:
         self.heading = 0
 
     async def stop(self) -> None:
-        """Always allowed, in every mode."""
-        await self._send(protocol.stop())
+        """Always allowed, in every mode; keeps BB-8 facing its current heading."""
+        await self._send(protocol.stop(self.heading))

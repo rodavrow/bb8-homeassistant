@@ -204,6 +204,7 @@ class BehaviourEngine:
             if self._clock() >= run.deadline:
                 raise _TimeLimit
             await self._step(step, run, sign)
+            self._motion.check_collision()
 
     async def _wait_ms(self, ms: float) -> None:
         await self._sleep(max(0.0, ms) / 1000)

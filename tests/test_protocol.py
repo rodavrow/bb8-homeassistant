@@ -64,6 +64,13 @@ class EncodeTests(unittest.TestCase):
             protocol.configure_collision().data, bytes([1, 0x64, 0x64, 0x64, 0x64, 0x32])
         )
 
+    def test_stop_keeps_the_given_heading(self) -> None:
+        self.assertEqual(protocol.stop(270).data, bytes([0, 0x01, 0x0E, 1]))
+        self.assertEqual(protocol.stop().data, bytes([0, 0, 0, 1]))
+
+    def test_set_stabilisation_payload(self) -> None:
+        self.assertEqual(protocol.set_stabilisation(True), protocol.Command(0x02, 0x02, b"\x01"))
+
     def test_roll_heading_is_big_endian(self) -> None:
         self.assertEqual(protocol.roll(10, 300).data, bytes([10, 0x01, 0x2C, 1]))
 

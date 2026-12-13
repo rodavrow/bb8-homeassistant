@@ -141,6 +141,11 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         await self.controller.engine.wait()
         self.assertEqual((self.api.connects, self.api.connected), (0, False))
 
+    async def test_disconnect_forgets_heading(self) -> None:
+        await self.controller.roll(heading=90, speed_percent=50, duration_s=0.2)
+        self.api.drop()
+        self.assertEqual(self.controller.motion.heading, 0)
+
     async def test_stop_while_disconnected_does_not_wake_bb8(self) -> None:
         self.api.connected = False
         await self.controller.stop()
@@ -175,7 +180,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
     async def test_roll_clamped_and_stopped(self) -> None:
         await self.controller.roll(heading=90, speed_percent=100, duration_s=5)
         rolls = [c for c in self.api.sent if c.cid == 0x30]
-        self.assertEqual(rolls, [self.protocol.roll(30, 90), self.protocol.stop()])
+        self.assertEqual(rolls, [self.protocol.roll(30, 90), self.protocol.stop(90)])
 
     async def test_roll_refused_while_charging_explains_why(self) -> None:
         self.api.power = self.protocol.PowerReport(self.protocol.PowerState.CHARGING, 8.3)

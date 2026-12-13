@@ -101,6 +101,7 @@ class BB8Controller:
     def _on_disconnect(self) -> None:
         # Fail safe: a new session always starts in Table top mode.
         self.motion.set_mode(MovementMode.TABLE_TOP)
+        self.motion.reset_session()
         if self.engine.running:
             self._spawn(
                 self.engine.cancel(state="failed", detail="disconnected", restore=False)
