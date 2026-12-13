@@ -164,8 +164,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     coordinator = BB8Coordinator(hass, entry, api, controller)
 
     def device_id() -> str | None:
-        device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, api.address)})
-        return device.id if device else None
+        # One device per entry. Looking it up by identifier is deprecated (identifiers are
+        # no longer unique across entries) and the replacements need a newer HA than 2026.3.
+        devices = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
+        return devices[0].id if devices else None
 
     @callback
     def on_event(kind: str, payload: dict[str, Any]) -> None:
