@@ -8,6 +8,8 @@ from __future__ import annotations
 import inspect
 import unittest
 
+from hypothesis import given, strategies as st
+
 from fakes import load
 
 protocol = load("protocol")
@@ -70,6 +72,116 @@ class EncodeTests(unittest.TestCase):
         self.assertEqual(protocol.get_power_state(), protocol.Command(0x00, 0x20))
         self.assertEqual(protocol.set_power_notify(True), protocol.Command(0x00, 0x21, b"\x01"))
         self.assertEqual(protocol.set_back_led(7), protocol.Command(0x02, 0x21, b"\x07"))
+
+
+
+def frame_sync(mrsp: int, seq: int, data: bytes) -> bytes:
+    body = bytes((mrsp, seq, len(data) + 1)) + data
+    return b"\xff\xff" + body + bytes((protocol.checksum(body),))
+
+
+def frame_async(id_code: int, data: bytes) -> bytes:
+    length = len(data) + 1
+    body = bytes((id_code, length >> 8, length & 0xFF)) + data
+    return b"\xff\xfe" + body + bytes((protocol.checksum(body),))
+
+
+class ReassemblerTests(unittest.TestCase):
+    def test_sync_reply_single_chunk(self) -> None:
+        messages = protocol.Reassembler().feed(frame_sync(0, 5, b"\x01\x02"))
+        self.assertEqual(messages, [protocol.SyncReply(0, 5, b"\x01\x02")])
+
+    def test_async_power_split_across_chunks(self) -> None:
+        frame = frame_async(0x01, b"\x02")
+        for split in range(1, len(frame)):
+            with self.subTest(split=split):
+                reassembler = protocol.Reassembler()
+                messages = reassembler.feed(frame[:split]) + reassembler.feed(frame[split:])
+                self.assertEqual(messages, [protocol.AsyncMessage(0x01, b"\x02")])
+
+    def test_bad_checksum_dropped_then_resyncs(self) -> None:
+        corrupt = bytearray(frame_sync(0, 1, b"\x09"))
+        corrupt[-1] ^= 0x55
+        good = frame_sync(0, 2, b"\x08")
+        messages = protocol.Reassembler().feed(bytes(corrupt) + good)
+        self.assertEqual(messages, [protocol.SyncReply(0, 2, b"\x08")])
+
+    def test_oversized_length_resyncs(self) -> None:
+        good = frame_async(0x07, b"\x00")
+        messages = protocol.Reassembler().feed(bytes.fromhex("fffe077fff") + good)
+        self.assertEqual(messages, [protocol.AsyncMessage(0x07, b"\x00")])
+
+    def test_buffer_never_exceeds_cap(self) -> None:
+        reassembler = protocol.Reassembler()
+        reassembler.feed(b"\xff\xfe\x01\x00\x7f" + bytes(1000))
+        self.assertLessEqual(reassembler.buffered, protocol.MAX_BUFFER)
+
+    @given(
+        st.lists(
+            st.tuples(st.booleans(), st.integers(0, 255), st.binary(max_size=20)),
+            min_size=1,
+            max_size=6,
+        ),
+        st.lists(st.integers(1, 200), max_size=10),
+    )
+    def test_reassembler_any_split_yields_same_messages(self, frames, cuts) -> None:
+        stream = b"".join(
+            frame_async(ident, data) if is_async else frame_sync(0, ident, data)
+            for is_async, ident, data in frames
+        )
+        expected = protocol.Reassembler().feed(stream)
+        self.assertEqual(len(expected), len(frames))
+        reassembler = protocol.Reassembler()
+        got = []
+        points = sorted({c % len(stream) for c in cuts} | {0, len(stream)})
+        for start, end in zip(points, points[1:]):
+            got += reassembler.feed(stream[start:end])
+        self.assertEqual(got, expected)
+
+    @given(st.binary(max_size=300).map(lambda b: bytes(x % 0xFF for x in b)))
+    def test_reassembler_noise_without_ff_never_yields(self, noise) -> None:
+        self.assertEqual(protocol.Reassembler().feed(noise), [])
+
+
+class ParserTests(unittest.TestCase):
+    def test_parse_power_reply(self) -> None:
+        report = protocol.parse_power_reply(bytes([1, 2, 0x03, 0x34, 0, 0, 0, 0]))
+        self.assertEqual(report, protocol.PowerReport(protocol.PowerState.OK, 8.2))
+
+    def test_parse_power_reply_too_short(self) -> None:
+        self.assertIsNone(protocol.parse_power_reply(b"\x01\x02"))
+
+    def test_parse_power_reply_unknown_state(self) -> None:
+        self.assertIsNone(protocol.parse_power_reply(bytes([1, 9, 3, 0x34])))
+
+    def test_parse_power_async_bare_state(self) -> None:
+        report = protocol.parse_power_async(b"\x01")
+        self.assertEqual(report, protocol.PowerReport(protocol.PowerState.CHARGING, None))
+
+    def test_parse_power_async_full_form(self) -> None:
+        report = protocol.parse_power_async(bytes([1, 3, 0x02, 0xD0, 0, 0, 0, 0]))
+        self.assertEqual(report, protocol.PowerReport(protocol.PowerState.LOW, 7.2))
+
+    def test_parse_collision(self) -> None:
+        data = bytes(7) + bytes([0, 3, 0, 4, 9]) + bytes(4)
+        self.assertEqual(protocol.parse_collision(data), protocol.CollisionReport(5.0, 9))
+
+    def test_parse_collision_negative_magnitudes(self) -> None:
+        data = bytes(7) + bytes([0xFF, 0xFD, 0xFF, 0xFC, 1]) + bytes(4)
+        self.assertEqual(protocol.parse_collision(data), protocol.CollisionReport(5.0, 1))
+
+    def test_parse_collision_short(self) -> None:
+        self.assertIsNone(protocol.parse_collision(bytes(10)))
+
+    def test_parse_version(self) -> None:
+        self.assertEqual(protocol.parse_version(bytes([1, 2, 3, 4, 5])), "4.5.0")
+        self.assertIsNone(protocol.parse_version(bytes(3)))
+
+    def test_battery_percent(self) -> None:
+        cases = {8.4: 100, 7.0: 0, 7.7: 50, 9.5: None, 1.0: None, 8.6: 100, 6.5: 0}
+        for voltage, expected in cases.items():
+            with self.subTest(voltage=voltage):
+                self.assertEqual(protocol.battery_percent(voltage), expected)
 
 
 if __name__ == "__main__":
