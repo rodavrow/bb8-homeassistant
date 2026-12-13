@@ -26,6 +26,10 @@ HOUSEKEEPING_INTERVAL_S: Final = 0.5
 GATT_TIMEOUT_S: Final = 15.0
 CONNECT_TIMEOUT_S: Final = 30.0
 
+# The mood designer panel (sidebar URL) and where its files are served from.
+PANEL_URL: Final = "bb8-moods"
+STATIC_URL: Final = f"/{DOMAIN}_static"
+
 EVENT_BEHAVIOUR: Final = f"{DOMAIN}_behaviour"
 EVENT_COLLISION: Final = f"{DOMAIN}_collision"
 EVENT_MOODS_UPDATED: Final = f"{DOMAIN}_moods_updated"

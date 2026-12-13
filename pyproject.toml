@@ -10,7 +10,8 @@ explicit_package_bases = true
 module = ["homeassistant.*", "bleak.*", "bleak_retry_connector.*", "voluptuous.*"]
 ignore_missing_imports = true
 
-# HA platform modules subclass HA base classes, which are Any without HA installed.
+# HA platform modules subclass HA base classes (and websocket uses HA decorators), which are
+# Any without HA installed.
 [[tool.mypy.overrides]]
 module = [
     "custom_components.sphero_bb8_ble",
@@ -24,6 +25,7 @@ module = [
     "custom_components.sphero_bb8_ble.select",
     "custom_components.sphero_bb8_ble.sensor",
     "custom_components.sphero_bb8_ble.switch",
+    "custom_components.sphero_bb8_ble.websocket",
 ]
 disallow_subclassing_any = false
 disallow_untyped_decorators = false

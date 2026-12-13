@@ -41,7 +41,9 @@ from .models import RuntimeData
 from .mood_services import async_register_mood_services
 from .mood_store import async_get_library
 from .moods.compile import Intensity
+from .panel import async_register_panel, async_unregister_panel
 from .targeting import TARGET_FIELDS, runtime_for
+from .websocket import async_register_websocket
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -146,6 +148,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.services.async_register(DOMAIN, SERVICE_ROLL, roll, schema=ROLL_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_SET_LIGHTS, set_lights, schema=LIGHTS_SCHEMA)
     await async_register_mood_services(hass)
+    await async_register_websocket(hass)
     return True
 
 
@@ -211,6 +214,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.runtime_data = RuntimeData(api=api, controller=controller, coordinator=coordinator)
     coordinator.async_push()
     try:
+        await async_register_panel(hass)
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     except BaseException:
         await controller.async_shutdown()
@@ -228,4 +232,5 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if unloaded:
         runtime: RuntimeData = entry.runtime_data
         await runtime.controller.async_shutdown()
+        async_unregister_panel(hass, entry.entry_id)
     return bool(unloaded)

@@ -54,7 +54,7 @@ def _new_seed() -> int:
     return random.getrandbits(32)
 
 
-def _color(data: Mapping[str, Any]) -> RGB | None:
+def color_from(data: Mapping[str, Any]) -> RGB | None:
     value = data.get("color")
     if value is None:
         return None
@@ -62,7 +62,7 @@ def _color(data: Mapping[str, Any]) -> RGB | None:
     return (red, green, blue)
 
 
-def _mode(data: Mapping[str, Any]) -> MovementMode | None:
+def mode_from(data: Mapping[str, Any]) -> MovementMode | None:
     value = data.get("mode")
     return None if value is None else MovementMode(value)
 
@@ -117,8 +117,8 @@ class MoodActions:
         target = self._resolve(data)
         if target is not None:
             return target.preview(mood, intensity=intensity, seed=seed, variant=variant,
-                                  color=_color(data), frames=frames, mode=_mode(data))
-        mode = _mode(data) or DEFAULT_MODE
+                                  color=color_from(data), frames=frames, mode=mode_from(data))
+        mode = mode_from(data) or DEFAULT_MODE
         return preview(
             mood,
             limits=LIMITS[mode],
@@ -126,7 +126,7 @@ class MoodActions:
             intensity=intensity,
             seed=self._seed_factory() if seed is None else int(seed),
             variant=variant,
-            color=_color(data),
+            color=color_from(data),
             frames=frames,
         )
 
@@ -153,7 +153,7 @@ class MoodActions:
         await target.play_mood(
             mood,
             Intensity(data.get("intensity", Intensity.NORMAL)),
-            _color(data),
+            color_from(data),
             data.get("seed"),
             data.get("variant"),
         )
