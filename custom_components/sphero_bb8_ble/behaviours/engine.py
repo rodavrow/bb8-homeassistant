@@ -72,6 +72,8 @@ class _Run:
     base_heading: int
     deadline: float
     color_override: RGB | None
+    # Decided once: power arriving mid-run must not start motion part-way (spec 6.4).
+    motion_allowed: bool
     shown: RGB = (0, 0, 0)
 
 
@@ -93,6 +95,8 @@ class BehaviourEngine:
         self._rng_factory = rng_factory
         self._on_status = on_status
         self._task: asyncio.Task[None] | None = None
+        # Serialises start/cancel so overlapping calls can't orphan an untracked run.
+        self._control = asyncio.Lock()
         self.status = IDLE
         self.refusals = 0
 
@@ -111,9 +115,15 @@ class BehaviourEngine:
         color_override: RGB | None = None,
     ) -> None:
         """Start ``behaviour``, cancelling any running one; returns once it runs."""
-        if self.running:
-            await self.cancel(detail="superseded", restore=False)
-            await self._motion.stop()
+        async with self._control:
+            if self.running:
+                await self._cancel(state="cancelled", detail="superseded", restore=False)
+                await self._motion.stop()
+            self._launch(behaviour, intensity, color_override)
+
+    def _launch(
+        self, behaviour: Behaviour, intensity: Intensity, color_override: RGB | None
+    ) -> None:
         self._motion.begin_behaviour()
         run = _Run(
             behaviour=behaviour,
@@ -122,6 +132,7 @@ class BehaviourEngine:
             base_heading=self._motion.heading,
             deadline=self._clock() + self._motion.limits.max_behaviour_ms / 1000,
             color_override=color_override,
+            motion_allowed=self._motion.effective_mode is not MovementMode.LIGHTS_ONLY,
         )
         self.refusals = 0
         self._publish(BehaviourStatus("running", behaviour.name, None))
@@ -145,6 +156,12 @@ class BehaviourEngine:
         restore: bool = True,
     ) -> None:
         """Stop the running behaviour. ``restore`` stops motion and restores lights."""
+        async with self._control:
+            await self._cancel(state=state, detail=detail, restore=restore)
+
+    async def _cancel(
+        self, *, state: Literal["cancelled", "failed"], detail: str | None, restore: bool
+    ) -> None:
         task = self._task
         if task is None or task.done():
             return
@@ -192,7 +209,9 @@ class BehaviourEngine:
         await self._sleep(max(0.0, ms) / 1000)
 
     async def _step(self, step: Step, run: _Run, sign: int) -> None:
-        lights_only = self._motion.effective_mode is MovementMode.LIGHTS_ONLY
+        lights_only = (
+            not run.motion_allowed or self._motion.effective_mode is MovementMode.LIGHTS_ONLY
+        )
         match step:
             case Roll(turn=turn, speed=speed, ms=ms, reverse=reverse):
                 duration = round(resolve(ms, run.rng))

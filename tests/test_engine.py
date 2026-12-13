@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import random
 import unittest
 
@@ -121,6 +122,27 @@ class EngineTests(EngineHarness):
         self.assertIn(("first", "cancelled"), states)
         await self.engine.wait()
         self.assertEqual(self.engine.status, engine_module.BehaviourStatus("finished", "second", None))
+
+    async def test_regression_overlapping_starts_leave_no_orphan_run(self) -> None:
+        long = S.Repeat(count=100, steps=(S.Wait(100),))
+        await self.engine.start(behaviour(long, name="x"), S.Intensity.NORMAL)
+        await self.clock.sleep(0)
+        await asyncio.gather(
+            self.engine.start(behaviour(long, name="a"), S.Intensity.NORMAL),
+            self.engine.start(behaviour(long, name="b"), S.Intensity.NORMAL),
+        )
+        await self.engine.cancel()
+        await asyncio.sleep(0)
+        live = [t.get_name() for t in asyncio.all_tasks()
+                if t.get_name().startswith("bb8 ") and not t.done()]
+        self.assertEqual(live, [])
+
+    async def test_power_arriving_mid_run_keeps_that_run_lights_only(self) -> None:
+        self.transport.power_fresh = False
+        await self.engine.start(behaviour(S.Wait(100), S.Roll(0, 1.0, 300)), S.Intensity.NORMAL)
+        self.transport.power_fresh = True
+        await self.engine.wait()
+        self.assertEqual(self.rolls(), [])
 
     async def test_mirror_flips_turns_with_seeded_rng(self) -> None:
         item = behaviour(S.Repeat(1, (S.Roll(turn=40, speed=0, ms=100),), mirror=True))
