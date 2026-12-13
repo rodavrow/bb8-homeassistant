@@ -4,6 +4,21 @@ All notable changes to this integration are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.0-dev.4] - 2026-12-13
+
+### Added
+
+- **Movement calibration.** Each mode (Table top and Floor) has top speed, longest
+  roll, distance budget and movement scale settings. They appear under
+  Configuration on the device page and are ordinary `number` entities, so agents
+  can adjust them too. Hard bounds keep Table top safe, and values survive
+  restarts. Raise **Floor movement scale** if behaviours only jiggle on the floor.
+
+### Fixed
+
+- No more "Unable to remove unknown job listener" error when the integration
+  unloads after Home Assistant has stopped.
+
 ## [0.1.0-dev.3] - 2026-12-13
 
 ### Fixed
