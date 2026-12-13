@@ -29,6 +29,11 @@ class LightController:
         self.brightness = 255
         self.is_on = False
         self.aim = 0
+        self.shown: RGB = (0, 0, 0)  # last colour sent, stored or transient
+
+    async def _send_rgb(self, rgb: RGB, *, connect: bool) -> None:
+        await self._transport.send(protocol.set_rgb(*rgb), connect=connect)
+        self.shown = rgb
 
     def output_rgb(self) -> RGB:
         if not self.is_on:
@@ -47,7 +52,7 @@ class LightController:
                 raise ValueError(f"brightness must be 0-255, got {brightness}")
             self.brightness = brightness
         self.is_on = on
-        await self._transport.send(protocol.set_rgb(*self.output_rgb()))
+        await self._send_rgb(self.output_rgb(), connect=True)
 
     async def set_aim(self, brightness: int) -> None:
         await self._transport.send(protocol.set_back_led(brightness))
@@ -55,7 +60,7 @@ class LightController:
 
     async def show(self, rgb: RGB) -> None:
         """Show a colour without changing the stored state."""
-        await self._transport.send(protocol.set_rgb(*rgb), connect=False)
+        await self._send_rgb(rgb, connect=False)
 
     async def show_aim(self, brightness: int) -> None:
         await self._transport.send(protocol.set_back_led(brightness), connect=False)
@@ -63,5 +68,5 @@ class LightController:
     async def restore(self) -> None:
         """Send the stored state again (after a behaviour)."""
         # Restoring is a cleanup step: it must not reconnect after a drop.
-        await self._transport.send(protocol.set_rgb(*self.output_rgb()), connect=False)
+        await self._send_rgb(self.output_rgb(), connect=False)
         await self._transport.send(protocol.set_back_led(self.aim), connect=False)

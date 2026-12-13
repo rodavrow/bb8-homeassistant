@@ -76,13 +76,21 @@ class FakeTransport:
         self.power = power
         self.power_fresh = power_fresh
         self.fail_with: BaseException | None = None
+        self.urgent: list[object] = []
 
     async def send(
-        self, command: object, *, want_reply: bool = False, connect: bool = True
+        self,
+        command: object,
+        *,
+        want_reply: bool = False,
+        connect: bool = True,
+        urgent: bool = False,
     ) -> None:
         if self.fail_with is not None:
             raise self.fail_with
         self.sent.append(command)
+        if urgent:
+            self.urgent.append(command)
         await asyncio.sleep(0)
 
     def cids(self) -> list[int]:

@@ -4,6 +4,45 @@ All notable changes to this integration are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.0-dev.2] - 2026-12-13
+
+Second development pre-release: setup that finds BB-8, plus the review follow-ups.
+
+### Added
+
+- **Setup finds BB-8 without its name.** Bluetooth proxies usually scan
+  passively and never see BB-8's name. Devices advertising the Sphero service
+  are now listed as **Sphero**, and **Enter an address manually** is always
+  offered. Home Assistant also offers BB-8 automatically when it hears the
+  Sphero service or a `BB-…` name.
+- **Setup checks the device.** Before adding it, setup connects briefly and
+  refuses devices without BB-8's command service. It shows clear errors when
+  BB-8 can't be reached.
+- **BB-8 sleeps when Home Assistant shuts down.**
+
+### Fixed
+
+- Stopping no longer swings BB-8 back to heading 0. Stop also goes ahead of
+  commands already waiting to be sent.
+- In Floor mode, a hard collision now ends the behaviour, and lighter bumps only
+  cut the current roll short. In Table top, a bump during a pause now ends the
+  behaviour too.
+- Self-balancing is switched back on after the Floor-mode wiggle.
+- A behaviour's first colour fade starts from the colour already showing, not
+  from black.
+- Moving before BB-8 has reported its power state now says so, instead of
+  blaming Lights only mode.
+- The remembered heading resets when BB-8 disconnects.
+- Overlapping behaviour requests can no longer leave a run that Stop can't stop.
+- Cleaning up after a disconnect or Stop no longer reconnects to BB-8.
+- Connecting to an unreachable BB-8 gives up within 30 seconds.
+- Stop and other manual commands put the lights back after interrupting a
+  behaviour.
+- Battery sensors show unavailable, not unknown, before the first report.
+- The handshake waits 200 ms after subscribing, as bb8-esphome does.
+- Replies that never arrive no longer leave waiting entries behind.
+- Unloading cancels all background work.
+
 ## [0.1.0-dev.1] - 2026-12-13
 
 First development pre-release, for hardware testing.

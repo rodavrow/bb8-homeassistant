@@ -104,7 +104,7 @@ class MotionControllerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_roll_sends_clamped_roll_then_stop(self) -> None:
         self.assertTrue(await self.motion.roll(200, 90, 2000))
-        self.assertEqual(self.transport.sent, [protocol.roll(30, 90), protocol.stop()])
+        self.assertEqual(self.transport.sent, [protocol.roll(30, 90), protocol.stop(90)])
         self.assertAlmostEqual(sum(self.clock.sleeps), 0.5)
         self.assertEqual(self.motion.heading, 90)
 
@@ -127,6 +127,47 @@ class MotionControllerTests(unittest.IsolatedAsyncioTestCase):
             await self.motion.roll(30, 0, 500)
         self.assertEqual(self.transport.sent[-1], protocol.stop())
 
+    def colliding(self, magnitude: float) -> object:
+        async def collide(seconds: float) -> None:
+            self.motion.notify_collision(protocol.CollisionReport(magnitude, 20))
+            await self.clock.sleep(seconds)
+        return collide
+
+    async def test_stop_keeps_current_heading(self) -> None:
+        await self.motion.turn(45, 0)
+        await self.motion.stop()
+        self.assertEqual(self.transport.sent[-1], protocol.stop(45))
+
+    async def test_floor_light_collision_cuts_roll_and_behaviour_continues(self) -> None:
+        self.motion = motion.MotionController(self.transport, self.colliding(100.0))
+        self.motion.set_mode(Mode.FLOOR)
+        self.assertTrue(await self.motion.roll(100, 0, 1000))
+        self.motion.check_collision()
+        self.motion._sleep = self.clock.sleep
+        self.clock.sleeps.clear()
+        self.assertTrue(await self.motion.roll(100, 0, 1000))
+        self.assertAlmostEqual(sum(self.clock.sleeps), 1.0)
+
+    async def test_floor_hard_collision_aborts(self) -> None:
+        self.motion = motion.MotionController(self.transport, self.colliding(400.0))
+        self.motion.set_mode(Mode.FLOOR)
+        with self.assertRaises(motion.CollisionAbort):
+            await self.motion.roll(100, 0, 1000)
+
+    async def test_bump_while_still_aborts_at_next_check_in_table_top(self) -> None:
+        self.motion.notify_collision(protocol.CollisionReport(80.0, 0))
+        with self.assertRaises(motion.CollisionAbort):
+            self.motion.check_collision()
+
+    async def test_reset_session_forgets_heading(self) -> None:
+        await self.motion.turn(90, 0)
+        self.motion.reset_session()
+        self.assertEqual(self.motion.heading, 0)
+
+    async def test_stop_jumps_the_send_queue(self) -> None:
+        await self.motion.stop()
+        self.assertEqual(self.transport.urgent, [protocol.stop()])
+
     async def test_stop_always_sent_even_in_lights_only(self) -> None:
         self.transport.power_fresh = False
         await self.motion.stop()
@@ -141,7 +182,12 @@ class MotionControllerTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await self.motion.wiggle(1.0, 400))
         self.assertEqual(
             self.transport.sent,
-            [protocol.raw_motors(-120, 120), protocol.raw_motors(120, -120), protocol.stop()],
+            [
+                protocol.raw_motors(-120, 120),
+                protocol.raw_motors(120, -120),
+                protocol.stop(),
+                protocol.set_stabilisation(True),
+            ],
         )
 
     async def test_center_head_skipped_in_lights_only(self) -> None:

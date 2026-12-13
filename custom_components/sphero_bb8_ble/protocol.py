@@ -31,7 +31,9 @@ DID_CORE = 0x00
 DID_SPHERO = 0x02
 
 # Encoders that move the droid. Only motion.py may call them (enforced by a test).
-MOTION_ENCODERS = frozenset({"roll", "stop", "raw_motors", "self_level", "set_heading"})
+MOTION_ENCODERS = frozenset(
+    {"roll", "stop", "raw_motors", "self_level", "set_heading", "set_stabilisation"}
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,9 +116,18 @@ def roll(speed: int, heading: int) -> Command:
     return Command(DID_SPHERO, 0x30, bytes((speed, heading >> 8, heading & 0xFF, 0x01)))
 
 
-def stop() -> Command:
-    """Decelerate to a stop (roll at speed 0, mode Go), as the reference does."""
-    return Command(DID_SPHERO, 0x30, bytes((0, 0, 0, 0x01)))
+def stop(heading: int = 0) -> Command:
+    """Decelerate to a stop (roll at speed 0, mode Go) facing ``heading``.
+
+    Speed 0 still turns BB-8 to the given heading, so callers pass the current one.
+    """
+    _require_byte("heading", heading, 0, 359)
+    return Command(DID_SPHERO, 0x30, bytes((0, heading >> 8, heading & 0xFF, 0x01)))
+
+
+def set_stabilisation(on: bool) -> Command:
+    """Turn the self-balancing control loop on or off (raw motors switch it off)."""
+    return Command(DID_SPHERO, 0x02, bytes((0x01 if on else 0x00,)))
 
 
 def _motor(power: int) -> tuple[int, int]:

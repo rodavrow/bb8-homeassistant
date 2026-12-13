@@ -6,6 +6,7 @@ import json
 import re
 import sys
 import unittest
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
@@ -77,6 +78,20 @@ class MetadataTests(unittest.TestCase):
                 bound |= {(alias.asname or alias.name).split(".")[0] for alias in node.names}
         self.assertEqual(bound & submodules, set())
 
+    def test_config_flow_strings_cover_manual_step_errors_and_aborts(self) -> None:
+        config = self.translations["config"]
+        self.assertEqual(set(config["step"]["manual"]["data"]), {"address", "name"})
+        self.assertLessEqual({"invalid_address", "cannot_connect", "not_bb8"}, set(config["error"]))
+        self.assertLessEqual({"already_configured", "already_in_progress"}, set(config["abort"]))
+
+    def test_manifest_discovers_by_sphero_service_or_name(self) -> None:
+        manifest = json.loads((COMPONENT / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["bluetooth"], [
+            {"service_uuid": "22bb746f-2ba0-7554-2d6f-726568705327"},
+            {"service_uuid": "22bb746f-2bb0-7554-2d6f-726568705327"},
+            {"local_name": "BB-*"},
+        ])
+
     def test_behaviour_select_states_translated(self) -> None:
         states = self.translations["entity"]["select"]["behaviour"]["state"]
         self.assertEqual(set(states), {"idle", *[b.name for b in library.BEHAVIOURS]})
@@ -110,6 +125,24 @@ class BluetoothHelperTests(EntityHarness):
         self.assertFalse(bluetooth.looks_like_bb8(None))
 
 
+class CandidateTests(EntityHarness):
+    def test_candidates_include_nameless_devices_advertising_the_sphero_service(self) -> None:
+        bluetooth = load("bluetooth")
+        sphero = "22bb746f-2ba0-7554-2d6f-726568705327"
+        infos = [
+            SimpleNamespace(address="aa:00:00:00:00:01", name="AA:00:00:00:00:01", rssi=-40,
+                            service_uuids=[sphero]),
+            SimpleNamespace(address="aa:00:00:00:00:02", name="BB-1A2B", rssi=-70,
+                            service_uuids=[]),
+            SimpleNamespace(address="aa:00:00:00:00:03", name="Kettle", rssi=-30,
+                            service_uuids=["0000180f-0000-1000-8000-00805f9b34fb"]),
+        ]
+        bluetooth.bluetooth.async_discovered_service_info = lambda hass, connectable=True: infos
+        found = bluetooth.async_candidates(object())
+        self.assertEqual([(c.address, c.name) for c in found],
+                         [("AA:00:00:00:00:01", "Sphero"), ("AA:00:00:00:00:02", "BB-1A2B")])
+
+
 class SelectTests(EntityHarness):
     def make(self, cls_name: str) -> tuple[Any, Any]:
         select = load("select")
@@ -137,6 +170,17 @@ class SelectTests(EntityHarness):
         controller.play_behaviour.assert_awaited_once_with("happy")
         self.assertEqual(entity.current_option, "idle")
         self.assertEqual(entity.options, ["idle", "happy", "sad"])
+
+
+class SensorTests(EntityHarness):
+    def test_battery_sensors_unavailable_until_first_power_report(self) -> None:
+        sensor = load("sensor")
+        held = runtime(AsyncMock())
+        entities = [sensor.BB8Sensor(held, d) for d in sensor.SENSORS[:2]]
+        before = [entity.available for entity in entities]
+        held.coordinator.data = {"battery": 80, "voltage": 7.9}
+        self.assertEqual((before, [entity.available for entity in entities]),
+                         ([False, False], [True, True]))
 
 
 class LightEntityTests(EntityHarness):

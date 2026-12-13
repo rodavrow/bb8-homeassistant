@@ -1,6 +1,11 @@
 {
   "domain": "sphero_bb8_ble",
   "name": "Sphero BB-8 BLE",
+  "bluetooth": [
+    { "service_uuid": "22bb746f-2ba0-7554-2d6f-726568705327" },
+    { "service_uuid": "22bb746f-2bb0-7554-2d6f-726568705327" },
+    { "local_name": "BB-*" }
+  ],
   "categories": ["media_entertainment"],
   "codeowners": ["@rodavrow"],
   "config_flow": true,
@@ -11,5 +16,5 @@
   "issue_tracker": "https://github.com/rodavrow/bb8-homeassistant/issues",
   "loggers": ["custom_components.sphero_bb8_ble"],
   "requirements": ["bleak-retry-connector>=3.9.0"],
-  "version": "0.1.0-dev.1"
+  "version": "0.1.0-dev.2"
 }

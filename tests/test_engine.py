@@ -76,7 +76,8 @@ class EngineTests(EngineHarness):
     async def test_directions_beyond_90_degrees_are_not_scaled(self) -> None:
         item = behaviour(S.Roll(60, 0, 100), S.Roll(120, 0, 100), S.Roll(300, 0, 100))
         await self.play(item, S.Intensity.BIG)
-        self.assertEqual(self.turns(), [78, 120, 300])
+        # The finishing stop keeps the last heading, so it reads as a fourth turn to 300.
+        self.assertEqual(self.turns(), [78, 120, 300, 300])
 
     async def test_subtle_intensity_scales_down(self) -> None:
         await self.play(behaviour(S.Roll(0, 1.0, 300), S.Roll(180, 1.0, 300)), S.Intensity.SUBTLE)
@@ -166,6 +167,12 @@ class EngineTests(EngineHarness):
         self.assertEqual(self.engine.status.detail, "collision")
         self.assertEqual(len(self.rolls()), 1)
 
+    async def test_bump_during_wait_aborts_in_table_top(self) -> None:
+        await self.engine.start(behaviour(S.Wait(100), S.Roll(0, 1.0, 300)), S.Intensity.NORMAL)
+        self.motion.notify_collision(protocol.CollisionReport(80.0, 0))
+        await self.engine.wait()
+        self.assertEqual((self.engine.status.detail, self.rolls()), ("collision", []))
+
     async def test_time_limit_ends_behaviour(self) -> None:
         await self.play(behaviour(S.Repeat(100, (S.Wait(1000),))))
         self.assertEqual(self.engine.status.state, "finished")
@@ -184,6 +191,13 @@ class EngineTests(EngineHarness):
         await self.play(behaviour(S.Light("red")))
         self.assertEqual(self.engine.status.state, "failed")
         self.assertEqual(self.engine.status.detail, "link lost")
+
+    async def test_first_fade_starts_from_the_colour_already_showing(self) -> None:
+        await self.lights.set_main_light(rgb=(0, 0, 255), brightness=255, on=True)
+        self.transport.sent.clear()
+        await self.play(behaviour(S.Light((255, 0, 0), fade_ms=180)))
+        first_frame = next(c for c in self.transport.sent if c.cid == RGB_CID)
+        self.assertEqual(first_frame, protocol.set_rgb(85, 0, 170))
 
     async def test_fade_steps_every_60ms(self) -> None:
         await self.play(behaviour(S.Light((0, 0, 0)), S.Light((240, 0, 0), fade_ms=240)))

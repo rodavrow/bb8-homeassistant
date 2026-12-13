@@ -4,7 +4,7 @@
     "step": {
       "user": {
         "title": "Set up Sphero BB-8",
-        "description": "Choose a BB-8 seen over Bluetooth, or enter its Bluetooth address (Settings > Devices & services > Bluetooth lists nearby devices).",
+        "description": "Choose a BB-8 seen over Bluetooth, or choose to enter its address. Bluetooth proxies often don't see BB-8's name; nameless Sphero devices are listed as \"Sphero\".",
         "data": {
           "address": "Bluetooth address",
           "name": "Name"
@@ -12,14 +12,25 @@
       },
       "bluetooth_confirm": {
         "description": "Set up {name}?"
+      },
+      "manual": {
+        "title": "Enter BB-8's Bluetooth address",
+        "description": "Wake BB-8, then find its address under Settings > Devices & services > Bluetooth > Advertisement monitor (sort by RSSI with BB-8 next to the adapter).",
+        "data": {
+          "address": "Bluetooth address",
+          "name": "Name"
+        }
       }
     },
     "error": {
-      "invalid_address": "Enter an address like AA:BB:CC:DD:EE:FF."
+      "invalid_address": "Enter an address like AA:BB:CC:DD:EE:FF.",
+      "cannot_connect": "Couldn't connect. Wake BB-8 (lift it off the charger and tap it), bring it closer to a Bluetooth adapter or proxy, and try again.",
+      "not_bb8": "That device doesn't have BB-8's Sphero command service. Check the address."
     },
     "abort": {
       "already_configured": "This BB-8 is already set up.",
-      "not_supported": "This Bluetooth device can't be connected to."
+      "not_supported": "This Bluetooth device can't be connected to.",
+      "already_in_progress": "Setup for this BB-8 is already in progress."
     }
   },
   "options": {
