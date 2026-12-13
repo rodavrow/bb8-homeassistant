@@ -50,6 +50,15 @@ class ExpandTests(unittest.TestCase):
         self.assertEqual([(op.due, op.kind) for op in ops],
                          [(0, "roll"), (520, "roll"), (900, "stop")])
 
+    def test_regression_roll_stops_before_center_head_or_wiggle(self) -> None:
+        for kind in ("center_head", "wiggle"):
+            with self.subTest(kind=kind):
+                ops = expand(plan((moving(0, 500),
+                                   compiler.PlannedMotion(500, 900, kind, 0, 90, 60))),
+                             start_rgb=BLACK, start_aim=0)
+                self.assertEqual([(op.due, op.kind) for op in ops][:2],
+                                 [(0, "roll"), (500, "stop")])
+
     def test_turn_and_center_head(self) -> None:
         ops = expand(plan((compiler.PlannedMotion(0, 300, "turn", 0, 45, 0),
                            compiler.PlannedMotion(300, 300, "center_head", 0, 0, 0))),

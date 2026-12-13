@@ -53,8 +53,10 @@ def _motion_ops(motion: Sequence[PlannedMotion]) -> list[Op]:
         if clip.kind == "roll":
             ops.append(Op(clip.start, "motion", "roll", speed=clip.speed, heading=clip.heading))
             heading = clip.heading
-            following = motion[index + 1].start if index + 1 < len(motion) else None
-            if following is None or following - clip.end >= CONTINUE_WITHIN_MS:
+            # Only a roll or turn replaces a roll; anything else needs BB-8 stopped first.
+            following = motion[index + 1] if index + 1 < len(motion) else None
+            if (following is None or following.kind not in ("roll", "turn")
+                    or following.start - clip.end >= CONTINUE_WITHIN_MS):
                 ops.append(Op(clip.end, "motion", "stop", heading=heading))
         elif clip.kind == "turn":
             ops.append(Op(clip.start, "motion", "turn", heading=clip.heading))
