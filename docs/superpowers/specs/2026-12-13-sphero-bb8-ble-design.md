@@ -2,7 +2,7 @@
 
 Date: 2026-12-13. Status: final draft for owner approval.
 Repository: this repo (`bb8-homeassistant` locally), to be published as
-`rodavrow/sphero_bb8_ble`. Domain `sphero_bb8_ble`. Author identity for commits: `rodavrow`
+`rodavrow/bb8-homeassistant`. Domain `sphero_bb8_ble`. Author identity for commits: `rodavrow`
 with the GitHub noreply address; no personal details anywhere in the repo.
 
 ## 1. Intent
@@ -209,10 +209,10 @@ Proposed limits (owner may tune; to be calibrated on hardware):
 
 | Limit | Table top | Floor |
 |---|---|---|
-| Speed cap (0–255 roll speed) | 45 | 180 |
-| Max single roll duration | 600 ms | 3 s |
+| Speed cap (0–255 roll speed) | 30 | 180 |
+| Max single roll duration | 500 ms | 2 s |
 | Max behaviour run time | 15 s | 60 s |
-| Net displacement budget (open-loop estimate) | ~15 cm | ~2 m |
+| Net displacement budget (open-loop estimate) | ~15 cm | ~3 m |
 | Raw motor commands | blocked | allowed, power capped at 120 |
 | Stop on collision | yes, abort behaviour | yes, stop that roll, behaviour continues unless magnitude is high |
 
@@ -392,7 +392,7 @@ with a clear error.
 
 - Work on branch `feat/initial-integration`. Conventional, atomic commits.
 - `hacs.json` (`name: "Sphero BB-8 BLE"`, `homeassistant: "2026.3.0"`), `manifest.json` with
-  `codeowners: ["@rodavrow"]`, documentation/issue links to `rodavrow/sphero_bb8_ble`,
+  `codeowners: ["@rodavrow"]`, documentation/issue links to `rodavrow/bb8-homeassistant`,
   `version` matching the release tag.
 - `.github/workflows/validate.yml` copied from the R2-D2 setup (tests, `scripts/check_repository.py`,
   `git diff --check`, Hassfest, HACS action).

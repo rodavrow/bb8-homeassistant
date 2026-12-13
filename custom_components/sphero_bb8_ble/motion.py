@@ -1,0 +1,239 @@
+"""Motion safety layer: the only path from the integration to BB-8's motors.
+
+The pure core here decides what a requested movement is allowed to become in the
+active mode. ``MotionController`` (below) is the thin async shell that sends it.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
+from enum import StrEnum
+from types import MappingProxyType
+from typing import Protocol
+
+from . import protocol
+from .protocol import Command, CollisionReport, PowerReport, PowerState
+
+
+class MovementMode(StrEnum):
+    TABLE_TOP = "table_top"
+    FLOOR = "floor"
+    LIGHTS_ONLY = "lights_only"
+
+
+@dataclass(frozen=True, slots=True)
+class ModeLimits:
+    speed_cap: int
+    max_roll_ms: int
+    max_behaviour_ms: int
+    displacement_budget_cm: float
+    raw_motor_power_cap: int | None
+    abort_on_collision: bool
+
+
+LIMITS: Mapping[MovementMode, ModeLimits] = MappingProxyType(
+    {
+        MovementMode.TABLE_TOP: ModeLimits(30, 500, 15_000, 15.0, None, True),
+        MovementMode.FLOOR: ModeLimits(180, 2_000, 60_000, 300.0, 120, False),
+        MovementMode.LIGHTS_ONLY: ModeLimits(0, 0, 60_000, 0.0, None, True),
+    }
+)
+
+# Sphero rates BB-8's top speed at about 2 m/s (4.5 mph), roughly 0.78 cm/s per
+# speed unit. Rounded up and treated as linear, so low speeds (which barely move
+# the ball) are over-estimated and the displacement budget errs towards refusing.
+CM_PER_SPEED_UNIT_SECOND = 0.8
+
+
+@dataclass(frozen=True, slots=True)
+class RollPlan:
+    speed: int
+    heading: int
+    ms: int
+
+
+class DisplacementTracker:
+    """Open-loop estimate of how far BB-8 has moved since the last reset."""
+
+    def __init__(self) -> None:
+        self._x = 0.0
+        self._y = 0.0
+
+    def reset(self) -> None:
+        self._x = 0.0
+        self._y = 0.0
+
+    @staticmethod
+    def _step(speed: int, heading: int, ms: int) -> tuple[float, float]:
+        distance = speed * CM_PER_SPEED_UNIT_SECOND * ms / 1000
+        radians = math.radians(heading)
+        return distance * math.sin(radians), distance * math.cos(radians)
+
+    def distance_after(self, speed: int, heading: int, ms: int) -> float:
+        dx, dy = self._step(speed, heading, ms)
+        return math.hypot(self._x + dx, self._y + dy)
+
+    def commit(self, speed: int, heading: int, ms: int) -> None:
+        dx, dy = self._step(speed, heading, ms)
+        self._x += dx
+        self._y += dy
+
+    @property
+    def distance(self) -> float:
+        return math.hypot(self._x, self._y)
+
+
+def plan_roll(
+    limits: ModeLimits, tracker: DisplacementTracker, speed: int, heading: int, ms: int
+) -> RollPlan | None:
+    """Clamp a roll to the mode's limits, or refuse it (None).
+
+    Turning in place (speed 0) is allowed in every mode that allows motion.
+    A moving roll is refused if it would leave the displacement budget.
+    """
+    if limits.max_roll_ms <= 0:
+        return None
+    clamped = RollPlan(
+        speed=max(0, min(speed, limits.speed_cap)),
+        heading=heading % 360,
+        ms=max(0, min(ms, limits.max_roll_ms)),
+    )
+    if clamped.speed == 0:
+        return clamped
+    distance = tracker.distance_after(clamped.speed, clamped.heading, clamped.ms)
+    if distance > limits.displacement_budget_cm:
+        return None
+    return clamped
+
+
+def effective_mode(
+    selected: MovementMode, power: PowerReport | None, power_fresh: bool
+) -> MovementMode:
+    """Lights only unless a fresh power report says BB-8 is off its charger."""
+    if not power_fresh or power is None or power.state is PowerState.CHARGING:
+        return MovementMode.LIGHTS_ONLY
+    return selected
+
+
+# --- Controller shell ------------------------------------------------------
+
+_COLLISION_POLL_S = 0.05
+
+
+class CollisionAbort(Exception):
+    """A collision stopped a roll in a mode that aborts on collision."""
+
+
+class MotionTransport(Protocol):
+    power: PowerReport | None
+    power_fresh: bool
+
+    async def send(
+        self, command: Command, *, want_reply: bool = False, connect: bool = True
+    ) -> object: ...
+
+
+class MotionController:
+    """Sends movement only after applying the active mode's limits."""
+
+    def __init__(
+        self, transport: MotionTransport, sleep: Callable[[float], Awaitable[None]]
+    ) -> None:
+        self._transport = transport
+        self._sleep = sleep
+        self._tracker = DisplacementTracker()
+        self._collided = False
+        self.selected_mode = MovementMode.TABLE_TOP
+        self.heading = 0
+
+    def set_mode(self, mode: MovementMode) -> None:
+        self.selected_mode = mode
+
+    async def _send(self, command: Command) -> None:
+        # Motion never opens a session: callers connect first. After a drop these sends
+        # are dropped, so a cancelled behaviour's final stop can't wake BB-8 again.
+        await self._transport.send(command, connect=False)
+
+    @property
+    def effective_mode(self) -> MovementMode:
+        return effective_mode(
+            self.selected_mode, self._transport.power, self._transport.power_fresh
+        )
+
+    @property
+    def limits(self) -> ModeLimits:
+        return LIMITS[self.effective_mode]
+
+    def begin_behaviour(self) -> None:
+        self._tracker.reset()
+        self._collided = False
+
+    def notify_collision(self, report: CollisionReport) -> None:
+        self._collided = True
+
+    async def _hold(self, ms: int) -> int:
+        """Wait ``ms``, returning early on a collision; returns the time spent."""
+        remaining = ms / 1000
+        spent = 0.0
+        while remaining > 0 and not self._collided:
+            step = min(_COLLISION_POLL_S, remaining)
+            await self._sleep(step)
+            remaining -= step
+            spent += step
+        return round(spent * 1000)
+
+    async def roll(self, speed: int, heading: int, ms: int) -> bool:
+        """Roll for ``ms`` then stop. False if the active mode refuses it."""
+        limits = self.limits
+        plan = plan_roll(limits, self._tracker, speed, heading, ms)
+        if plan is None:
+            return False
+        self._collided = False
+        await self._send(protocol.roll(plan.speed, plan.heading))
+        self.heading = plan.heading
+        try:
+            spent = await self._hold(plan.ms)
+        finally:
+            if plan.speed > 0:
+                await self._send(protocol.stop())
+        self._tracker.commit(plan.speed, plan.heading, spent)
+        if self._collided and limits.abort_on_collision:
+            raise CollisionAbort
+        return True
+
+    async def turn(self, heading: int, ms: int) -> bool:
+        """Turn in place to ``heading`` and hold for ``ms``."""
+        return await self.roll(0, heading, ms)
+
+    async def wiggle(self, power_fraction: float, ms: int) -> bool:
+        """Pivot left then right on the raw motors (Floor only), then stop."""
+        cap = self.limits.raw_motor_power_cap
+        if cap is None:
+            return False
+        power = max(0, min(cap, round(power_fraction * cap)))
+        half = max(0, min(ms, self.limits.max_roll_ms)) // 2
+        try:
+            await self._send(protocol.raw_motors(-power, power))
+            await self._sleep(half / 1000)
+            await self._send(protocol.raw_motors(power, -power))
+            await self._sleep(half / 1000)
+        finally:
+            await self._send(protocol.stop())
+        return True
+
+    async def center_head(self) -> bool:
+        if self.effective_mode is MovementMode.LIGHTS_ONLY:
+            return False
+        await self._send(protocol.self_level())
+        return True
+
+    async def set_heading_zero(self) -> None:
+        """Adopt the current orientation as heading 0 (unverified on BB-8)."""
+        await self._send(protocol.set_heading(0))
+        self.heading = 0
+
+    async def stop(self) -> None:
+        """Always allowed, in every mode."""
+        await self._send(protocol.stop())

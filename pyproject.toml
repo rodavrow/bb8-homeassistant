@@ -1,0 +1,29 @@
+[tool.mypy]
+python_version = "3.13"
+strict = true
+files = ["custom_components/sphero_bb8_ble"]
+explicit_package_bases = true
+
+# Home Assistant and bleak are not installed in CI; they are typed upstream but
+# unavailable here, so their imports resolve to Any.
+[[tool.mypy.overrides]]
+module = ["homeassistant.*", "bleak.*", "bleak_retry_connector.*", "voluptuous.*"]
+ignore_missing_imports = true
+
+# HA platform modules subclass HA base classes, which are Any without HA installed.
+[[tool.mypy.overrides]]
+module = [
+    "custom_components.sphero_bb8_ble",
+    "custom_components.sphero_bb8_ble.binary_sensor",
+    "custom_components.sphero_bb8_ble.button",
+    "custom_components.sphero_bb8_ble.config_flow",
+    "custom_components.sphero_bb8_ble.coordinator",
+    "custom_components.sphero_bb8_ble.entity",
+    "custom_components.sphero_bb8_ble.light",
+    "custom_components.sphero_bb8_ble.number",
+    "custom_components.sphero_bb8_ble.select",
+    "custom_components.sphero_bb8_ble.sensor",
+    "custom_components.sphero_bb8_ble.switch",
+]
+disallow_subclassing_any = false
+disallow_untyped_decorators = false

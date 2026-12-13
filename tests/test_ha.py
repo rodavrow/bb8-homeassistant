@@ -1,0 +1,165 @@
+"""Home Assistant layer tests: metadata consistency and thin entity behaviour."""
+
+from __future__ import annotations
+
+import json
+import re
+import sys
+import unittest
+from typing import Any
+from unittest.mock import AsyncMock, patch
+
+from fakes import COMPONENT, load, unload_all
+from ha_stubs import runtime, stub_modules
+
+library = load("behaviours.library")
+
+
+def services_yaml() -> str:
+    return (COMPONENT / "services.yaml").read_text(encoding="utf-8")
+
+
+def top_level_keys(text: str) -> list[str]:
+    return re.findall(r"^([a-z_]+):\s*$", text, flags=re.MULTILINE)
+
+
+def behaviour_options(text: str) -> list[str]:
+    block = text.split("play_behaviour:", 1)[1].split("intensity:", 1)[0]
+    return re.findall(r"^\s+- ([a-z_]+)\s*$", block, flags=re.MULTILINE)
+
+
+class MetadataTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.translations = json.loads(
+            (COMPONENT / "translations" / "en.json").read_text(encoding="utf-8")
+        )
+
+    def test_services_yaml_behaviour_options_match_library(self) -> None:
+        self.assertEqual(behaviour_options(services_yaml()), [b.name for b in library.BEHAVIOURS])
+
+    def test_translations_cover_all_services(self) -> None:
+        services = top_level_keys(services_yaml())
+        self.assertEqual(
+            set(services),
+            {"play_behaviour", "list_behaviours", "stop", "roll", "set_lights"},
+        )
+        self.assertEqual(set(self.translations["services"]), set(services))
+
+    def test_translations_cover_all_entities(self) -> None:
+        pattern = re.compile(
+            r'\(runtime, "([a-z_]+)"|key="([a-z_]+)"|^    "([a-z_]+)": lambda controller',
+            flags=re.MULTILINE,
+        )
+        platforms = ("binary_sensor", "button", "light", "number", "select", "sensor", "switch")
+        found = 0
+        for platform in platforms:
+            source = (COMPONENT / f"{platform}.py").read_text(encoding="utf-8")
+            for match in pattern.finditer(source):
+                key = next(group for group in match.groups() if group)
+                found += 1
+                with self.subTest(platform=platform, key=key):
+                    self.assertIn(key, self.translations["entity"][platform])
+        self.assertEqual(found, 21)
+
+    def test_regression_package_names_do_not_shadow_submodules(self) -> None:
+        # Importing a submodule rebinds its name in the package namespace, so a
+        # top-level import called ``bluetooth`` in __init__ breaks once
+        # ``.bluetooth`` loads (found by the real-HA smoke test).
+        import ast
+
+        submodules = {path.stem for path in COMPONENT.glob("*.py")} | {"behaviours"}
+        tree = ast.parse((COMPONENT / "__init__.py").read_text(encoding="utf-8"))
+        bound = set()
+        for node in tree.body:
+            if isinstance(node, ast.ImportFrom) and node.level == 0:
+                bound |= {alias.asname or alias.name for alias in node.names}
+            elif isinstance(node, ast.Import):
+                bound |= {(alias.asname or alias.name).split(".")[0] for alias in node.names}
+        self.assertEqual(bound & submodules, set())
+
+    def test_behaviour_select_states_translated(self) -> None:
+        states = self.translations["entity"]["select"]["behaviour"]["state"]
+        self.assertEqual(set(states), {"idle", *[b.name for b in library.BEHAVIOURS]})
+
+
+class EntityHarness(unittest.IsolatedAsyncioTestCase):
+    def setUp(self) -> None:
+        patcher = patch.dict(sys.modules, stub_modules())
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(unload_all)
+        unload_all()
+        self.motion = load("motion")
+        self.lights_module = load("lights")
+
+
+class BluetoothHelperTests(EntityHarness):
+    def test_manual_mac_validation(self) -> None:
+        bluetooth = load("bluetooth")
+        self.assertEqual(bluetooth.normalise_address(" aa:bb:cc:dd:ee:0f "), "AA:BB:CC:DD:EE:0F")
+        self.assertEqual(bluetooth.normalise_address("aa-bb-cc-dd-ee-0f"), "AA:BB:CC:DD:EE:0F")
+        for bad in ("", "AA:BB:CC:DD:EE", "GG:BB:CC:DD:EE:FF", "AABBCCDDEEFF0"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                bluetooth.normalise_address(bad)
+
+    def test_discovery_filter_matches_bb_prefix_only(self) -> None:
+        bluetooth = load("bluetooth")
+        self.assertTrue(bluetooth.looks_like_bb8("BB-1A2B"))
+        self.assertFalse(bluetooth.looks_like_bb8("D2-1A2B"))
+        self.assertFalse(bluetooth.looks_like_bb8("GB-1A2B"))
+        self.assertFalse(bluetooth.looks_like_bb8(None))
+
+
+class SelectTests(EntityHarness):
+    def make(self, cls_name: str) -> tuple[Any, Any]:
+        select = load("select")
+        controller = AsyncMock()
+        controller.motion = self.motion.MotionController(AsyncMock(), AsyncMock())
+        controller.set_mode = controller.motion.set_mode
+        controller.list_behaviours = lambda: [{"name": "happy"}, {"name": "sad"}]
+        entity = getattr(select, cls_name)(runtime(controller))
+        entity.async_write_ha_state = lambda: None
+        return entity, controller
+
+    async def test_movement_mode_select_starts_table_top(self) -> None:
+        entity, _ = self.make("MovementModeSelect")
+        self.assertEqual(entity.current_option, "table_top")
+        self.assertFalse(any(base.__name__ == "RestoreEntity" for base in type(entity).__mro__))
+
+    async def test_movement_mode_select_changes_mode(self) -> None:
+        entity, controller = self.make("MovementModeSelect")
+        await entity.async_select_option("floor")
+        self.assertEqual(controller.motion.selected_mode, self.motion.MovementMode.FLOOR)
+
+    async def test_behaviour_select_returns_to_idle(self) -> None:
+        entity, controller = self.make("BehaviourSelect")
+        await entity.async_select_option("happy")
+        controller.play_behaviour.assert_awaited_once_with("happy")
+        self.assertEqual(entity.current_option, "idle")
+        self.assertEqual(entity.options, ["idle", "happy", "sad"])
+
+
+class LightEntityTests(EntityHarness):
+    async def test_light_entity_brightness_keeps_hue(self) -> None:
+        light = load("light")
+        transport = AsyncMock()
+        controller = AsyncMock()
+        controller.lights = self.lights_module.LightController(transport)
+
+        async def set_main_light(**kwargs: Any) -> None:
+            await controller.lights.set_main_light(**kwargs)
+
+        controller.set_main_light = set_main_light
+        entity = light.MainLight(runtime(controller))
+        entity.async_write_ha_state = lambda: None
+        await entity.async_turn_on(rgb_color=(255, 100, 0), brightness=255)
+        await entity.async_turn_on(brightness=20)
+        await entity.async_turn_on(brightness=255)
+        self.assertEqual(entity.rgb_color, (255, 100, 0))
+        self.assertEqual(entity.brightness, 255)
+        await entity.async_turn_off()
+        self.assertFalse(entity.is_on)
+
+
+if __name__ == "__main__":
+    unittest.main()
