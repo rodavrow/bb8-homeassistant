@@ -57,7 +57,7 @@ BB-8 has no speaker and no built-in animations, so every behaviour is ours: moti
 
 - **Protocol:** Sphero v1 over BLE. Hardware-verified facts come from `rodavrow/bb8-esphome`
   (fork of `scross01/bb8-esphome`): UUIDs, handshake, packet framing and checksum, async message
-  layout, command table. See the brief (`j:\Codebase\sphero_bb8_ble\docs\BRIEF.md`) and that
+  layout, command table. See the project brief and that
   repo's `docs/REFERENCE.md`. Unverified commands are treated as optional (section 5.6).
 - **Keep-alive:** BB-8 sleeps or disconnects if nothing is sent for ~2 s. While connected, a
   background task pings (`00 01`, no-reply) when nothing else has been sent for 1.5 s.

@@ -44,12 +44,20 @@ then appear like any other.
 1. Switch BB-8 on: lift it off the charger, or tap it on the charger.
 2. Go to **Settings > Devices & services > Add integration** and choose **Sphero
    BB-8 BLE**.
-3. Pick your BB-8 from the list, or enter its Bluetooth address
-   (`AA:BB:CC:DD:EE:FF`). To find the address, open **Settings > Devices &
-   services > Bluetooth** and look for a device named like `BB-XXXX`.
+3. Pick your BB-8 from the list, or choose **Enter an address manually**.
+   Bluetooth proxies usually scan passively and never see BB-8's name, so a
+   nameless device advertising the Sphero service is listed as **Sphero**.
+4. Setup connects briefly to check that the device really is a BB-8 before
+   adding it.
 
-Automatic discovery isn't enabled yet. It will be once BB-8's advertised name is
-confirmed on hardware (see the checklist).
+**Finding the address by hand:** with BB-8 awake and right next to a Bluetooth
+adapter or proxy, open **Settings > Devices & services > Bluetooth >
+Configure > Advertisement monitor** and sort by RSSI. BB-8 should be at or
+near the top. Its details list a service UUID starting `22bb746f`.
+
+Home Assistant also offers BB-8 automatically when it hears a device
+advertising the Sphero service or named `BB-…`. Which of these BB-8 actually
+advertises is still to be confirmed on hardware.
 
 ## How it connects
 
@@ -188,6 +196,8 @@ That command isn't verified on BB-8 yet.
 - **BB-8 doesn't respond and Nearby is off:** it may be fully asleep or flat.
   Put it on the charging base and lift it off again. This is the standard wake
   method for Sphero toys, but it's not yet verified on BB-8.
+- **Setup lists nothing:** choose **Enter an address manually** and follow
+  "Finding the address by hand" above.
 - **Actions fail with "not reachable":** move a Bluetooth proxy closer, or check
   that a proxy has a free connection slot.
 - **It won't move:** check **Power state**. While charging, BB-8 only uses its
@@ -198,8 +208,10 @@ That command isn't verified on BB-8 yet.
 Please report results in an issue, with the firmware version from the
 **Firmware** entity.
 
-- [ ] Setup by address works. Note BB-8's advertised name and service UUID (from
-      **Settings > Bluetooth**) so discovery can be enabled.
+- [ ] Setup finds BB-8 (listed, or discovered automatically). Note its
+      advertised name and service UUIDs from the Advertisement monitor.
+- [ ] Setup refuses a device that isn't a BB-8 ("doesn't have BB-8's Sphero
+      command service").
 - [ ] Connecting works (Wake button) and **Firmware** fills in.
 - [ ] BB-8 stays connected while idle (the keep-alive works) and sleeps after the
       linger time.
@@ -210,6 +222,14 @@ Please report results in an issue, with the firmware version from the
 - [ ] Each behaviour in Table top looks like its feeling and stays put.
 - [ ] Floor-only behaviours in Floor mode.
 - [ ] A collision stops a Table top behaviour and fires the event.
+- [ ] In Floor mode a light bump only cuts the current roll short, while a hard
+      hit (magnitude 250 or more, see the collision event) ends the behaviour.
+      Tune `FLOOR_HARD_COLLISION` if needed.
+- [ ] Stop leaves BB-8 facing the way it was going (it doesn't swing back to
+      heading 0).
+- [ ] After a Floor-mode wiggle, BB-8 balances again on its own (self-balancing
+      is switched back on).
+- [ ] Shutting Home Assistant down puts a connected BB-8 to sleep.
 - [ ] Battery voltage and percentage look right; Charging shows on the base.
 - [ ] On the charger, behaviours run their lights only.
 - [ ] Center head works.
