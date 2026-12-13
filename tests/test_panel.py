@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import sys
 import unittest
 from dataclasses import dataclass
@@ -33,6 +34,7 @@ class FakeHass:
         )
 
     async def _register_static(self, configs: list[StaticPathConfig]) -> None:
+        await asyncio.sleep(0)  # the real call hops to the executor
         self.static.extend(configs)
 
 
@@ -42,6 +44,8 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
         self.removed: list[str] = []
 
         async def register_panel(hass: Any, **kwargs: Any) -> None:
+            if len(self.panels) > len(self.removed):
+                raise ValueError("Overwriting panel bb8-moods")  # as Home Assistant does
             self.panels.append(kwargs)
 
         async def get_integration(hass: Any, domain: str) -> Any:
@@ -92,6 +96,11 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(static.path, str(COMPONENT / "frontend"))
         # Panel modules import their siblings without the ?v= suffix: never cache them.
         self.assertFalse(static.cache_headers)
+
+    async def test_regression_two_bb8s_starting_together_register_once(self) -> None:
+        await asyncio.gather(self.panel.async_register_panel(self.hass),
+                             self.panel.async_register_panel(self.hass))
+        self.assertEqual((len(self.panels), len(self.hass.static)), (1, 1))
 
     async def test_panel_removed_with_last_entry(self) -> None:
         await self.panel.async_register_panel(self.hass)

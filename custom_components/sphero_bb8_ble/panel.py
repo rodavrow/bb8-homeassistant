@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from typing import Any
 
@@ -16,11 +17,19 @@ FRONTEND_DIR = Path(__file__).parent / "frontend"
 _PANEL = "panel_registered"
 # Home Assistant can't unregister a static path, so it is added once per run.
 _STATIC = "static_registered"
+# Several BB-8s set up at the same time; only one may register the panel.
+_LOCK = "panel_lock"
 
 
 async def async_register_panel(hass: HomeAssistant) -> None:
     """Add the designer to the sidebar, unless it is already there."""
     data: dict[str, Any] = hass.data.setdefault(DOMAIN, {})
+    lock: asyncio.Lock = data.setdefault(_LOCK, asyncio.Lock())
+    async with lock:
+        await _async_register(hass, data)
+
+
+async def _async_register(hass: HomeAssistant, data: dict[str, Any]) -> None:
     if data.get(_PANEL):
         return
     if not data.get(_STATIC):
