@@ -578,3 +578,27 @@ class BB8Api:
         if report.state is PowerState.CRITICAL:
             _LOGGER.warning("BB-8 %s battery is critical; putting it to sleep", self.address)
             self._spawn(self.async_sleep(), f"bb8 critical sleep {self.address}")
+
+
+async def async_probe(hass: HomeAssistant, address: str, name: str = "BB-8") -> bool:
+    """Connect briefly and report whether the device has BB-8's command characteristic.
+
+    Used by setup to refuse devices that are not a BB-8 (spec 5.5). Raises BB8Error when
+    the device can't be reached or connected to within CONNECT_TIMEOUT_S.
+    """
+    ble_device = bluetooth.async_ble_device_from_address(hass, address, connectable=True)
+    if ble_device is None:
+        raise BB8NotFoundError(f"BB-8 {address} is not reachable by any Bluetooth adapter or proxy")
+    try:
+        async with asyncio.timeout(CONNECT_TIMEOUT_S):
+            client = await establish_connection(
+                BleakClientWithServiceCache, ble_device, name, max_attempts=2
+            )
+    except (BleakError, TimeoutError) as err:
+        raise BB8Error(f"Could not connect to {address}: {err or type(err).__name__}") from err
+    try:
+        return client.services.get_characteristic(protocol.CHAR_COMMANDS) is not None
+    finally:
+        with contextlib.suppress(BleakError, TimeoutError):
+            async with asyncio.timeout(GATT_TIMEOUT_S):
+                await client.disconnect()

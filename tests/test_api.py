@@ -42,6 +42,9 @@ class FakeClient:
         self.on_disconnect: Any = None
         self.replies: dict[int, bytes | None] = {0x20: POWER_OK, 0x02: VERSION}
         self.write_error: BaseException | None = None
+        self.services = SimpleNamespace(
+            get_characteristic=lambda uuid: object() if uuid == protocol.CHAR_COMMANDS else None
+        )
 
     async def start_notify(self, uuid: str, callback: Any) -> None:
         self.notify_uuid = uuid
@@ -107,7 +110,9 @@ class ApiHarness(unittest.IsolatedAsyncioTestCase):
             client = FakeClient()
             if not getattr(self, "client_replies_version", True):
                 client.replies[0x02] = None
-            client.on_disconnect = kwargs["disconnected_callback"]
+            if not getattr(self, "client_has_commands", True):
+                client.services = SimpleNamespace(get_characteristic=lambda uuid: None)
+            client.on_disconnect = kwargs.get("disconnected_callback")
             self.clients.append(client)
             return client
 
@@ -203,6 +208,29 @@ class HandshakeTests(ApiHarness):
         self.api_module.CONNECT_TIMEOUT_S = 0.05
         with self.assertRaises(self.api_module.BB8Error):
             await asyncio.wait_for(self.api.async_connect(), timeout=2)
+
+class ProbeTests(ApiHarness):
+    async def probe(self) -> bool:
+        return bool(await self.api_module.async_probe(SimpleNamespace(), "AA:BB:CC:DD:EE:FF"))
+
+    async def test_probe_finds_command_characteristic_and_disconnects(self) -> None:
+        self.assertTrue(await self.probe())
+        self.assertFalse(self.client.is_connected)
+
+    async def test_probe_rejects_device_without_command_characteristic(self) -> None:
+        self.client_has_commands = False
+        self.assertFalse(await self.probe())
+
+    async def test_probe_connect_failure_raises_bb8error(self) -> None:
+        self.connect_error = FakeBleakError("out of range")
+        with self.assertRaises(self.api_module.BB8Error):
+            await self.probe()
+
+    async def test_probe_unreachable_raises_not_found(self) -> None:
+        self.device = None
+        with self.assertRaises(self.api_module.BB8NotFoundError):
+            await self.probe()
+
 
 class SendTests(ApiHarness):
     async def test_packets_spaced_50ms(self) -> None:

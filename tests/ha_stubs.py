@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from enum import StrEnum
 from types import ModuleType, SimpleNamespace
 from typing import Any
@@ -26,6 +27,10 @@ class CoordinatorEntity(_Entity):
     def __init__(self, coordinator: Any) -> None:
         super().__init__()
         self.coordinator = coordinator
+
+    @property
+    def available(self) -> bool:
+        return True
 
 
 class DataUpdateCoordinator:
@@ -53,6 +58,26 @@ class HomeAssistantError(Exception):
     pass
 
 
+class SensorDeviceClass(StrEnum):
+    BATTERY = "battery"
+    VOLTAGE = "voltage"
+    ENUM = "enum"
+
+
+class SensorStateClass(StrEnum):
+    MEASUREMENT = "measurement"
+
+
+@dataclass(frozen=True, kw_only=True)
+class SensorEntityDescription:
+    key: str
+    device_class: Any = None
+    state_class: Any = None
+    native_unit_of_measurement: Any = None
+    entity_category: Any = None
+    options: Any = None
+
+
 def stub_modules() -> dict[str, ModuleType]:
     bluetooth = module(
         "homeassistant.components.bluetooth",
@@ -68,11 +93,19 @@ def stub_modules() -> dict[str, ModuleType]:
             ATTR_BRIGHTNESS="brightness", ATTR_RGB_COLOR="rgb_color",
             ColorMode=ColorMode, LightEntity=_Entity,
         ),
+        "homeassistant.components.sensor": module(
+            "homeassistant.components.sensor",
+            SensorDeviceClass=SensorDeviceClass, SensorEntity=_Entity,
+            SensorEntityDescription=SensorEntityDescription, SensorStateClass=SensorStateClass,
+        ),
         "homeassistant.components.select": module(
             "homeassistant.components.select", SelectEntity=_Entity
         ),
         "homeassistant.config_entries": module("homeassistant.config_entries", ConfigEntry=object),
-        "homeassistant.const": module("homeassistant.const", EntityCategory=EntityCategory),
+        "homeassistant.const": module(
+            "homeassistant.const", EntityCategory=EntityCategory, PERCENTAGE="%",
+            UnitOfElectricPotential=SimpleNamespace(VOLT="V"),
+        ),
         "homeassistant.core": module("homeassistant.core", HomeAssistant=object,
                                      callback=lambda f: f),
         "homeassistant.exceptions": module(
