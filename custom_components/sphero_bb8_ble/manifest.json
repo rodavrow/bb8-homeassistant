@@ -16,5 +16,5 @@
   "issue_tracker": "https://github.com/rodavrow/bb8-homeassistant/issues",
   "loggers": ["custom_components.sphero_bb8_ble"],
   "requirements": ["bleak-retry-connector>=3.9.0"],
-  "version": "0.1.0"
+  "version": "0.2.0"
 }
