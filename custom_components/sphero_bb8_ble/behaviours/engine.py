@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from ..lights import RGB, LightController
+from ..moods.compile import TABLE_TOP_WIGGLE_DEGREES, scaled_turn
 from ..motion import CollisionAbort, MotionController, MovementMode
 from .steps import (
     INTENSITY_FACTOR,
@@ -37,17 +38,8 @@ from .steps import (
 _LOGGER = logging.getLogger(__name__)
 
 FADE_STEP_MS = 60
-TABLE_TOP_WIGGLE_DEGREES = 30
-GESTURE_LIMIT_DEGREES = 90
 
 State = Literal["idle", "running", "finished", "cancelled", "failed"]
-
-
-def _scaled_turn(turn: float, factor: float) -> float:
-    """Intensity enlarges gestures (up to 90 degrees); larger offsets are directions."""
-    if abs(turn) > GESTURE_LIMIT_DEGREES:
-        return turn
-    return max(-GESTURE_LIMIT_DEGREES, min(GESTURE_LIMIT_DEGREES, turn * factor))
 
 
 @dataclass(frozen=True, slots=True)
@@ -217,7 +209,7 @@ class BehaviourEngine:
         match step:
             case Roll(turn=turn, speed=speed, ms=ms, reverse=reverse):
                 duration = round(resolve(ms, run.rng))
-                offset = round(_scaled_turn(resolve(turn, run.rng), run.factor)) * sign
+                offset = round(scaled_turn(resolve(turn, run.rng), run.factor)) * sign
                 fraction = min(1.0, resolve(speed, run.rng) * run.factor)
                 if lights_only:
                     await self._wait_ms(duration)

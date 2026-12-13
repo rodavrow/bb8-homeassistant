@@ -8,11 +8,11 @@ adapted from the motion-script design in Stephen Cross's bb8-esphome (MIT).
 from __future__ import annotations
 
 import random
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from dataclasses import dataclass
-from enum import StrEnum
-from types import MappingProxyType
 
+from ..moods.compile import INTENSITY_FACTOR as INTENSITY_FACTOR
+from ..moods.compile import Intensity as Intensity
 from ..moods.model import MOOD_COLOURS, RGB
 
 Num = int | float | tuple[float, float]
@@ -93,17 +93,6 @@ class Behaviour:
     tags: tuple[str, ...]
     steps: tuple[Step, ...]
     floor_only: bool = False
-
-
-class Intensity(StrEnum):
-    SUBTLE = "subtle"
-    NORMAL = "normal"
-    BIG = "big"
-
-
-INTENSITY_FACTOR: Mapping[Intensity, float] = MappingProxyType(
-    {Intensity.SUBTLE: 0.6, Intensity.NORMAL: 1.0, Intensity.BIG: 1.3}
-)
 
 
 def resolve(value: Num, rng: random.Random) -> float:
