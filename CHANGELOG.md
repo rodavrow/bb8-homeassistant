@@ -4,6 +4,38 @@ All notable changes to this integration are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-13
+
+### Added
+
+- **Mood designer.** A **BB-8 Moods** panel in the sidebar (admins only, also
+  linked as **Visit** from the device page) to view, edit and create moods on a
+  timeline: Motion, Main light and Aim light tracks, clips dragged in, moved and
+  resized, light transitions (switch, fade, crossfade, flash, pulse), random
+  ranges, variants and repeat sections, undo and redo.
+- **Virtual BB-8.** Every mood previews on a top-down floor before it moves the
+  real one, using the same player, so the preview matches **Try on BB-8**.
+- **Custom moods and edited built-ins**, stored by Home Assistant and shared by
+  every BB-8. An edited built-in can be reset to the original.
+- **Agent actions** `get_mood`, `preview_mood`, `draft_mood`, `discard_draft`
+  and `play_mood`. Agents can propose moods as drafts; only you can approve them.
+- `play_behaviour` plays any saved mood by name.
+
+### Changed
+
+- The built-in behaviours are now moods (timelines), played by a new player that
+  spaces commands 50 ms apart and gives movement priority over lights.
+- **Movement scale** now stretches the whole mood in time (all tracks together)
+  instead of only lengthening rolls.
+- In Table top mode, turns longer than half a second are held for their full length
+  (0.1.0 cut them short), so curious, confused, shy, sad, sleepy and goodbye pause
+  a little longer.
+
+### Fixed
+
+- Collision and behaviour events looked up BB-8's device in a way Home Assistant
+  deprecates; every event logged a warning, and it would stop working in 2027.8.
+
 ## [0.1.0] - 2026-12-13
 
 First release. It brings together the four development pre-releases below; see

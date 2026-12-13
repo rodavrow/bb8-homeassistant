@@ -107,7 +107,7 @@ Each mode has four settings under **Configuration** on BB-8's device page:
 | Top speed | Fastest BB-8 may go, as % of full speed | default 12%, up to 40% | default 71%, up to 100% |
 | Longest roll | Longest single roll, in seconds | default 0.5, up to 1.5 | default 2, up to 4 |
 | Distance budget | How far one behaviour may wander, in cm | default 15, up to 50 | default 300, up to 1000 |
-| Movement scale | Stretches each behaviour's rolls (not its turns) so it travels further | default 1, 0.5–4 | default 1, 0.5–4 |
+| Movement scale | Stretches the whole mood in time (all its tracks together), so rolls last longer and travel further | default 1, 0.5–4 | default 1, 0.5–4 |
 
 Values outside these bounds are refused, so even an automation or agent can't
 make Table top unsafe. Settings survive restarts; the movement mode itself
@@ -124,6 +124,11 @@ other entity. With Home Assistant's built-in MCP server, the entities must be
 exposed to Assist (**Settings > Voice assistants > Expose**).
 
 ## Behaviours
+
+Behaviours are **moods**: timelines of movement, main-light and aim-light clips
+that you can edit, copy and add to in the [mood designer](#mood-designer). The
+built-ins below are the starting set; `play_behaviour` plays any saved mood by
+name.
 
 Each run of a behaviour varies a little, so repeats don't look canned.
 `intensity` (`subtle`, `normal`, `big`) scales speed, gesture size and
@@ -162,6 +167,38 @@ repetitions, but never past the mode's limits.
 A new behaviour replaces the one that's running, so the latest feeling wins. Any
 manual command (lights, roll, stop, sleep) cancels the running behaviour.
 
+## Mood designer
+
+Open **BB-8 Moods** in the sidebar (admins only), or **Visit** on a BB-8's device
+page.
+
+- **Pick a mood** on the left: built-in (marked *edited* once you've changed one),
+  your custom moods, and drafts from agents. Or start a **New mood**.
+- **Watch it** on the virtual BB-8 at the top: a top-down floor with the path, the
+  ball lit by its main LED and the aim light at its back. Warnings (a roll cut
+  short, a move refused by the limits) show on the scrub bar and below it.
+- **Edit the timeline.** Drag clips from the palette onto the Motion, Main light
+  and Aim light tracks, move them, and drag their edges to resize them (snapping
+  to 50 ms). Arrow keys move the selected clip, Shift+arrows resize it, Delete
+  removes it. A mood can have up to five **variants** (one is picked at random
+  each time) and **repeat sections**.
+- **Fine-tune** the selected clip on the right: direction and speed, colour and
+  transition (switch, fade, crossfade, flash, pulse), brightness. Tick
+  **Random** on a number to have it drawn fresh each time the mood plays.
+- **Try it.** Pick your BB-8 above the virtual one: the preview then uses its
+  limits and current mode (on the charger it explains it will only light up).
+  **Try on BB-8** plays exactly what the preview shows; **Reshuffle** draws the
+  random parts again.
+- **Save**, **Save as…**, **Delete** a custom mood, or **Reset to original** for
+  an edited built-in. Undo and redo work while you edit, and you're asked before
+  leaving unsaved changes.
+- **Drafts:** agents can propose moods but can't change live ones. Open a draft
+  to watch it, then **Approve** it (it becomes playable by name) or **Discard** it.
+
+On a phone the panel shows the list, the virtual BB-8 and **Try on BB-8**. The
+mood JSON format is described in
+[the design notes](docs/superpowers/specs/2026-12-13-mood-designer-design.md#7-the-mood-model-json-schema-version-1).
+
 ## Actions
 
 | Action | Does |
@@ -171,8 +208,16 @@ manual command (lights, roll, stop, sleep) cancels the running behaviour.
 | `sphero_bb8_ble.stop` | Stop moving and cancel any behaviour. |
 | `sphero_bb8_ble.roll` | Roll at `heading` (degrees) and `speed` (% of the mode's limit) for `duration` seconds, then stop. |
 | `sphero_bb8_ble.set_lights` | Set `rgb_color`, `brightness` and/or `aim` (tail LED) in one call. |
+| `sphero_bb8_ble.get_mood` | Returns a mood's JSON and kind (`builtin`, `edited`, `custom` or `draft`) by `name`. |
+| `sphero_bb8_ble.preview_mood` | Simulates a `mood` (JSON) or `name` without moving BB-8: length, distance, warnings, and `frames` if asked. Optional `mode`, `intensity`, `seed`, `variant`, `color`. |
+| `sphero_bb8_ble.draft_mood` | Stores an agent's `mood` as a draft for you to approve in the designer, and returns its preview. |
+| `sphero_bb8_ble.discard_draft` | Removes a draft by `name`. |
+| `sphero_bb8_ble.play_mood` | Plays a `mood` (JSON) or `name` once without saving it. Optional `intensity`, `seed`, `variant`, `color`. |
 
 With one BB-8 set up, the target is optional. Otherwise pass `device_id`.
+
+Agents can read, preview, draft and play moods, but only you can save, approve
+or delete them, in the designer.
 
 Example: let an agent's chosen feeling drive BB-8:
 
@@ -262,6 +307,26 @@ Please report results in an issue, with the firmware version from the
 - [ ] *(Experimental)* Calibrate heading sets the forward direction.
 - [ ] First-reaction time after a quiet spell (for this README).
 
+### Mood designer checklist
+
+- [ ] **BB-8 Moods** appears in the sidebar for admins only, and **Visit** on the
+      BB-8 device page opens it.
+- [ ] Dragging a clip from the palette onto its track adds it where you drop it;
+      clicking a palette item adds it at the end of its track.
+- [ ] Clips move by dragging and resize by their edges, snapping to 50 ms, and
+      never overlap their neighbours. Arrow keys move the selected clip
+      (Shift resizes it) and Delete removes it.
+- [ ] Each light transition (switch, fade, crossfade, flash, pulse) looks the same
+      on the timeline, on the virtual BB-8 and on the real one.
+- [ ] With a BB-8 picked, the virtual BB-8 matches what **Try on BB-8** does
+      (same path shape, colours and timing), including after **Reshuffle**.
+- [ ] On the charger, the preview says Lights only and why.
+- [ ] Approving an agent's draft makes it playable by name; Discard removes it.
+- [ ] Saving a built-in marks it "edited"; **Reset to original** restores it.
+- [ ] Leaving a mood with unsaved changes asks first; undo and redo work.
+- [ ] On a phone (narrow screen) the panel shows the list, the virtual BB-8 and
+      **Try on BB-8**.
+
 ## Development
 
 ```bash
@@ -275,10 +340,15 @@ python scripts/make_icon.py                # regenerate the brand icon
 The code is split into a pure core with no Home Assistant imports and a thin
 Home Assistant layer:
 
-- **Pure core:** `protocol.py`, `motion.py`, `lights.py`, `behaviours/`
+- **Pure core:** `protocol.py`, `motion.py`, `lights.py`, `moods/` (the mood model,
+  compiler, scheduler, simulator and player, library, agent actions and
+  designer handlers)
 - **Connection:** `api.py`
 - **Facade:** `controller.py`. Every entity and action goes through it.
 - **Entities:** the platform files
+- **Moods in Home Assistant:** `mood_store.py` (storage), `mood_services.py`
+  (agent actions), `websocket.py` and `panel.py` (the designer), `frontend/`
+  (the panel: plain custom elements, no build step)
 
 Only `motion.py` may send movement commands, and a test enforces that. Design
 notes live in `docs/superpowers/`.

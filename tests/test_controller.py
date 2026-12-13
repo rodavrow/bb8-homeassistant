@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import random
 import sys
 import unittest
 from types import SimpleNamespace
@@ -106,14 +105,18 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         self.protocol = load("protocol")
         self.api_module = load("api")
         self.motion_module = load("motion")
-        self.steps = load("behaviours.steps")
+        self.model = load("moods.model")
+        self.compiler = load("moods.compile")
+        builtin = load("moods.builtin")
+        self.custom: dict[str, Any] = {}
+        self.moods = {**builtin.BUILTIN}
         controller_module = load("controller")
         self.clock = FakeClock()
         self.api = FakeApi(self.protocol, self.api_module)
         self.events: list[tuple[str, dict[str, Any]]] = []
         self.controller = controller_module.BB8Controller(
-            self.api, sleep=self.clock.sleep, clock=self.clock,
-            rng_factory=lambda: random.Random(3),
+            self.api, moods=self.moods.get, mood_names=lambda: list(self.moods),
+            sleep=self.clock.sleep, clock=self.clock, seed_factory=lambda: 3,
         )
         self.controller.set_listener(lambda kind, payload: self.events.append((kind, payload)))
 
@@ -141,7 +144,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         await self.clock.sleep(0)
         self.api.drop()
         await self.controller.async_wait_idle()
-        await self.controller.engine.wait()
+        await self.controller.player.wait()
         self.assertEqual((self.api.connects, self.api.connected), (0, False))
 
     async def test_disconnect_forgets_heading(self) -> None:
@@ -235,7 +238,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_behaviour_events_emitted(self) -> None:
         await self.controller.play_behaviour("agree")
-        await self.controller.engine.wait()
+        await self.controller.player.wait()
         states = [p["state"] for kind, p in self.events if kind == "behaviour"]
         self.assertEqual(states[0], "running")
         self.assertEqual(states[-1], "finished")
@@ -250,12 +253,76 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         await self.clock.sleep(0)
         await self.controller.sleep()
         self.assertTrue(self.api.slept)
-        self.assertFalse(self.controller.engine.running)
+        self.assertFalse(self.controller.player.running)
 
     async def test_waits_for_fresh_power_before_starting(self) -> None:
         self.api.power_fresh = False
         await self.controller.play_behaviour("agree")
         self.assertGreaterEqual(sum(self.clock.sleeps), 1.0)
+
+
+    def custom_mood(self, name: str = "wave", **variant: Any) -> Any:
+        return self.model.parse_mood({
+            "schema": 1, "name": name, "description": "A custom wave.",
+            "variants": [variant or {"main": [{"start": 0, "duration": 300, "type": "color",
+                                               "color": "red", "transition": "fade"}]}],
+        })
+
+    async def test_play_unknown_mood_points_to_list_behaviours(self) -> None:
+        with self.assertRaises(self.api_module.BB8Error) as caught:
+            await self.controller.play_behaviour("moonwalk")
+        self.assertIn("Unknown behaviour 'moonwalk'", str(caught.exception))
+        self.assertIn("list_behaviours", str(caught.exception))
+
+    async def test_play_behaviour_accepts_custom_name(self) -> None:
+        self.moods["wave"] = self.custom_mood()
+        self.assertIn("wave", [i["name"] for i in self.controller.list_behaviours()])
+        await self.controller.play_behaviour("wave")
+        await self.controller.player.wait()
+        self.assertEqual((self.controller.status.behaviour, self.controller.status.state),
+                         ("wave", "finished"))
+
+    async def test_color_option_still_applies(self) -> None:
+        self.moods["wave"] = self.custom_mood()
+        await self.controller.play_behaviour("wave", color=(1, 2, 3))
+        await self.controller.player.wait()
+        self.assertIn(self.protocol.set_rgb(1, 2, 3), self.api.sent)
+        self.assertNotIn(self.protocol.set_rgb(255, 0, 0), self.api.sent)
+
+    async def test_list_behaviours_moves_flag_comes_from_motion_clips(self) -> None:
+        self.moods["wave"] = self.custom_mood()
+        flags = {i["name"]: i["moves"] for i in self.controller.list_behaviours()}
+        self.assertEqual((flags["wave"], flags["happy"]), (False, True))
+
+    async def test_play_mood_plays_unsaved_mood_with_seed_and_variant(self) -> None:
+        await self.controller.play_mood(self.custom_mood("draft"), seed=9, variant=0)
+        await self.controller.player.wait()
+        self.assertEqual(self.controller.player.last_plan.seed, 9)
+        self.assertEqual(self.controller.status.behaviour, "draft")
+
+    async def test_play_mood_rejects_missing_variant_before_connecting(self) -> None:
+        self.api.connected = False
+        with self.assertRaises(self.api_module.BB8Error) as caught:
+            await self.controller.play_mood(self.custom_mood(), variant=4)
+        self.assertIn("variant", str(caught.exception))
+        self.assertEqual(self.api.connects, 0)
+
+    async def test_floor_only_mood_rejected_by_play_mood_in_table_top(self) -> None:
+        mood = self.model.parse_mood({**self.model.mood_to_dict(self.custom_mood()),
+                                      "floor_only": True})
+        with self.assertRaises(self.api_module.BB8Error):
+            await self.controller.play_mood(mood)
+
+    async def test_preview_uses_this_bb8s_limits(self) -> None:
+        mood = self.custom_mood(motion=[{"start": 0, "duration": 300, "type": "roll",
+                                         "speed": 1.0}])
+        result = self.controller.preview(mood, seed=1, frames=True)
+        self.assertEqual(result["seed"], 1)
+        top = max(f["y_cm"] for f in result["frames"])
+        self.assertAlmostEqual(top, 30 * 0.8 * 0.3, delta=0.5)  # Table top cap 30
+        floor = self.controller.preview(mood, seed=1, frames=True,
+                                        mode=self.motion_module.MovementMode.FLOOR)
+        self.assertGreater(max(f["y_cm"] for f in floor["frames"]), top)
 
 
 if __name__ == "__main__":

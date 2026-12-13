@@ -19,14 +19,10 @@ from homeassistant.core import (
 )
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
-from homeassistant.helpers import device_registry as dr
-from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
 
 from .api import BB8Api, BB8Error
-from .behaviours.library import BY_NAME
-from .behaviours.steps import Intensity
 from .const import (
     CONF_EXPERIMENTAL,
     DOMAIN,
@@ -40,7 +36,14 @@ from .const import (
 )
 from .controller import BB8Controller
 from .coordinator import BB8Coordinator
+from .device import entry_device_id
 from .models import RuntimeData
+from .mood_services import async_register_mood_services
+from .mood_store import async_get_library
+from .moods.compile import Intensity
+from .panel import async_register_panel, async_unregister_panel
+from .targeting import TARGET_FIELDS, runtime_for
+from .websocket import async_register_websocket
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -55,16 +58,14 @@ PLATFORMS = [
 ]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
-_TARGET = {
-    vol.Optional("device_id"): cv.string,
-    vol.Optional("entity_id"): cv.entity_id,
-}
+_TARGET = TARGET_FIELDS
 _BYTE = vol.All(vol.Coerce(int), vol.Range(min=0, max=255))
 _RGB = vol.All(vol.ExactSequence([_BYTE, _BYTE, _BYTE]), vol.Coerce(tuple))
 
 PLAY_SCHEMA = vol.Schema(
     {
-        vol.Required("behaviour"): vol.In(list(BY_NAME)),
+        # Any saved mood name: checked at call time against the live library.
+        vol.Required("behaviour"): cv.string,
         vol.Optional("intensity", default=Intensity.NORMAL.value): vol.In(
             [i.value for i in Intensity]
         ),
@@ -91,33 +92,9 @@ LIGHTS_SCHEMA = vol.Schema(
 )
 
 
-def _runtime_for(hass: HomeAssistant, call: ServiceCall) -> RuntimeData:
-    entries: dict[str, RuntimeData] = {
-        entry.entry_id: entry.runtime_data
-        for entry in hass.config_entries.async_loaded_entries(DOMAIN)
-    }
-    if entity_id := call.data.get("entity_id"):
-        registry_entry = er.async_get(hass).async_get(entity_id)
-        if registry_entry is None or registry_entry.config_entry_id not in entries:
-            raise HomeAssistantError(f"{entity_id} does not belong to a BB-8")
-        return entries[registry_entry.config_entry_id]
-    if device_id := call.data.get("device_id"):
-        device = dr.async_get(hass).async_get(device_id)
-        if device is not None:
-            for entry_id in device.config_entries:
-                if entry_id in entries:
-                    return entries[entry_id]
-        raise HomeAssistantError(f"Device {device_id} is not a BB-8")
-    if len(entries) == 1:
-        return next(iter(entries.values()))
-    raise HomeAssistantError(
-        "More than one BB-8 is set up (or none): target one with device_id or entity_id"
-    )
-
-
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async def run(call: ServiceCall, action: Any) -> Any:
-        runtime = _runtime_for(hass, call)
+        runtime = runtime_for(hass, call.data)
         try:
             result = await action(runtime.controller)
         except BB8Error as err:
@@ -133,7 +110,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         ))
 
     async def list_behaviours(call: ServiceCall) -> ServiceResponse:
-        runtime = _runtime_for(hass, call)
+        runtime = runtime_for(hass, call.data)
         controller = runtime.controller
         return {
             "mode": controller.motion.selected_mode.value,
@@ -170,17 +147,24 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.services.async_register(DOMAIN, SERVICE_STOP, stop, schema=TARGET_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_ROLL, roll, schema=ROLL_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_SET_LIGHTS, set_lights, schema=LIGHTS_SCHEMA)
+    await async_register_mood_services(hass)
+    await async_register_websocket(hass)
     return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     api = BB8Api(hass, entry.data[CONF_ADDRESS], entry.data[CONF_NAME])
-    controller = BB8Controller(api, experimental=bool(entry.options.get(CONF_EXPERIMENTAL)))
+    library = await async_get_library(hass)
+    controller = BB8Controller(
+        api,
+        moods=library.get,
+        mood_names=library.names,
+        experimental=bool(entry.options.get(CONF_EXPERIMENTAL)),
+    )
     coordinator = BB8Coordinator(hass, entry, api, controller)
 
     def device_id() -> str | None:
-        device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, api.address)})
-        return device.id if device else None
+        return entry_device_id(hass, entry.entry_id)
 
     @callback
     def on_event(kind: str, payload: dict[str, Any]) -> None:
@@ -229,6 +213,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.runtime_data = RuntimeData(api=api, controller=controller, coordinator=coordinator)
     coordinator.async_push()
     try:
+        await async_register_panel(hass)
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     except BaseException:
         await controller.async_shutdown()
@@ -246,4 +231,5 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if unloaded:
         runtime: RuntimeData = entry.runtime_data
         await runtime.controller.async_shutdown()
+        async_unregister_panel(hass, entry.entry_id)
     return bool(unloaded)

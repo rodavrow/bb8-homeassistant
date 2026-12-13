@@ -84,6 +84,13 @@
         "normal": "Normal",
         "big": "Big"
       }
+    },
+    "movement_mode": {
+      "options": {
+        "table_top": "Table top",
+        "floor": "Floor",
+        "lights_only": "Lights only"
+      }
     }
   },
   "entity": {
@@ -325,6 +332,116 @@
         "aim": {
           "name": "Aim LED",
           "description": "Aim (tail) LED brightness, 0-255."
+        },
+        "device_id": {
+          "name": "Device",
+          "description": "The BB-8 to control. Optional when only one is set up."
+        }
+      }
+    },
+    "get_mood": {
+      "name": "Get mood",
+      "description": "Read a mood or draft as JSON, and whether it is built-in, edited, custom or a draft.",
+      "fields": {
+        "name": {
+          "name": "Name",
+          "description": "The mood or draft to read."
+        }
+      }
+    },
+    "preview_mood": {
+      "name": "Preview mood",
+      "description": "Simulate a mood without moving BB-8: length, distance, warnings and optional frames.",
+      "fields": {
+        "mood": {
+          "name": "Mood",
+          "description": "A mood as JSON (schema 1): name, description, tags and variants with motion, main and aim tracks."
+        },
+        "name": {
+          "name": "Name",
+          "description": "The name of a saved mood or a draft."
+        },
+        "mode": {
+          "name": "Movement mode",
+          "description": "Mode whose limits to preview with; defaults to the BB-8's current mode, or Table top."
+        },
+        "intensity": {
+          "name": "Intensity",
+          "description": "Subtle, normal or big; never beyond the movement mode's limits."
+        },
+        "seed": {
+          "name": "Seed",
+          "description": "Replays the same random draws; previews return the seed they used."
+        },
+        "variant": {
+          "name": "Variant",
+          "description": "Which variant to play (0 is the first); random when left out."
+        },
+        "color": {
+          "name": "Colour",
+          "description": "Optional colour to use instead of the mood's own first colour."
+        },
+        "frames": {
+          "name": "Frames",
+          "description": "Include the virtual BB-8's position and lights every 50 ms."
+        },
+        "device_id": {
+          "name": "Device",
+          "description": "The BB-8 whose mode and limits to use. Optional when only one is set up."
+        }
+      }
+    },
+    "draft_mood": {
+      "name": "Draft mood",
+      "description": "Save a mood as a draft for the owner to approve in the BB-8 Moods panel. Never changes a live mood.",
+      "fields": {
+        "mood": {
+          "name": "Mood",
+          "description": "A mood as JSON (schema 1): name, description, tags and variants with motion, main and aim tracks."
+        },
+        "device_id": {
+          "name": "Device",
+          "description": "The BB-8 whose mode and limits to use. Optional when only one is set up."
+        }
+      }
+    },
+    "discard_draft": {
+      "name": "Discard draft",
+      "description": "Delete a draft mood.",
+      "fields": {
+        "name": {
+          "name": "Name",
+          "description": "The draft to delete."
+        }
+      }
+    },
+    "play_mood": {
+      "name": "Play mood",
+      "description": "Play a mood once on BB-8 without saving it, under its current movement mode.",
+      "fields": {
+        "mood": {
+          "name": "Mood",
+          "description": "A mood as JSON (schema 1): name, description, tags and variants with motion, main and aim tracks."
+        },
+        "name": {
+          "name": "Name",
+          "description": "A draft (or saved mood) to play by name."
+        },
+        "intensity": {
+          "name": "Intensity",
+          "description": "Subtle, normal or big; never beyond the movement mode's limits."
+        },
+        "seed": {
+          "name": "Seed",
+          "description": "Replays the same random draws; previews return the seed they used."
+        },
+        "variant": {
+          "name": "Variant",
+          "description": "Which variant to play (0 is the first); random when left out."
+        },
+        "color": {
+          "name": "Colour",
+          "description": "Optional colour to use instead of the mood's own first colour."
         },
         "device_id": {
           "name": "Device",
