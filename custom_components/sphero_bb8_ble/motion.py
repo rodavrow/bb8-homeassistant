@@ -7,12 +7,14 @@ active mode. ``MotionController`` (below) is the thin async shell that sends it.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
+from typing import Protocol
 
-from .protocol import PowerReport, PowerState
+from . import protocol
+from .protocol import Command, CollisionReport, PowerReport, PowerState
 
 
 class MovementMode(StrEnum):
@@ -113,3 +115,120 @@ def effective_mode(
     if not power_fresh or power is None or power.state is PowerState.CHARGING:
         return MovementMode.LIGHTS_ONLY
     return selected
+
+
+# --- Controller shell ------------------------------------------------------
+
+_COLLISION_POLL_S = 0.05
+
+
+class CollisionAbort(Exception):
+    """A collision stopped a roll in a mode that aborts on collision."""
+
+
+class MotionTransport(Protocol):
+    power: PowerReport | None
+    power_fresh: bool
+
+    async def send(self, command: Command, *, want_reply: bool = False) -> object: ...
+
+
+class MotionController:
+    """Sends movement only after applying the active mode's limits."""
+
+    def __init__(
+        self, transport: MotionTransport, sleep: Callable[[float], Awaitable[None]]
+    ) -> None:
+        self._transport = transport
+        self._sleep = sleep
+        self._tracker = DisplacementTracker()
+        self._collided = False
+        self.selected_mode = MovementMode.TABLE_TOP
+        self.heading = 0
+
+    def set_mode(self, mode: MovementMode) -> None:
+        if mode is MovementMode.LIGHTS_ONLY:
+            raise ValueError("Lights only is applied automatically and cannot be selected")
+        self.selected_mode = mode
+
+    @property
+    def effective_mode(self) -> MovementMode:
+        return effective_mode(
+            self.selected_mode, self._transport.power, self._transport.power_fresh
+        )
+
+    @property
+    def limits(self) -> ModeLimits:
+        return LIMITS[self.effective_mode]
+
+    def begin_behaviour(self) -> None:
+        self._tracker.reset()
+        self._collided = False
+
+    def notify_collision(self, report: CollisionReport) -> None:
+        self._collided = True
+
+    async def _hold(self, ms: int) -> int:
+        """Wait ``ms``, returning early on a collision; returns the time spent."""
+        remaining = ms / 1000
+        spent = 0.0
+        while remaining > 0 and not self._collided:
+            step = min(_COLLISION_POLL_S, remaining)
+            await self._sleep(step)
+            remaining -= step
+            spent += step
+        return round(spent * 1000)
+
+    async def roll(self, speed: int, heading: int, ms: int) -> bool:
+        """Roll for ``ms`` then stop. False if the active mode refuses it."""
+        limits = self.limits
+        plan = plan_roll(limits, self._tracker, speed, heading, ms)
+        if plan is None:
+            return False
+        self._collided = False
+        await self._transport.send(protocol.roll(plan.speed, plan.heading))
+        self.heading = plan.heading
+        try:
+            spent = await self._hold(plan.ms)
+        finally:
+            if plan.speed > 0:
+                await self._transport.send(protocol.stop())
+        self._tracker.commit(plan.speed, plan.heading, spent)
+        if self._collided and limits.abort_on_collision:
+            raise CollisionAbort
+        return True
+
+    async def turn(self, heading: int, ms: int) -> bool:
+        """Turn in place to ``heading`` and hold for ``ms``."""
+        return await self.roll(0, heading, ms)
+
+    async def wiggle(self, power_fraction: float, ms: int) -> bool:
+        """Pivot left then right on the raw motors (Floor only), then stop."""
+        cap = self.limits.raw_motor_power_cap
+        if cap is None:
+            return False
+        power = max(0, min(cap, round(power_fraction * cap)))
+        half = max(0, min(ms, self.limits.max_roll_ms)) // 2
+        try:
+            await self._transport.send(protocol.raw_motors(-power, power))
+            await self._sleep(half / 1000)
+            await self._transport.send(protocol.raw_motors(power, -power))
+            await self._sleep(half / 1000)
+        finally:
+            await self._transport.send(protocol.stop())
+        return True
+
+    async def center_head(self) -> bool:
+        if self.effective_mode is MovementMode.LIGHTS_ONLY:
+            return False
+        await self._transport.send(protocol.self_level())
+        return True
+
+    async def set_heading_zero(self) -> None:
+        """Adopt the current orientation as heading 0 (unverified on BB-8)."""
+        await self._transport.send(protocol.set_heading(0))
+        self.heading = 0
+
+    async def stop(self) -> None:
+        """Always allowed, in every mode."""
+        await self._transport.send(protocol.stop())

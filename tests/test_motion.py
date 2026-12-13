@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import ast
 import unittest
 
-from fakes import load
+from fakes import COMPONENT, FakeClock, FakeTransport, load
 
 protocol = load("protocol")
 motion = load("motion")
@@ -89,6 +90,92 @@ class EffectiveModeTests(unittest.TestCase):
 
     def test_effective_mode_fresh_ok_keeps_selection(self) -> None:
         self.assertEqual(motion.effective_mode(Mode.FLOOR, OK, True), Mode.FLOOR)
+
+
+
+class MotionControllerTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self) -> None:
+        self.clock = FakeClock()
+        self.transport = FakeTransport(OK)
+        self.motion = motion.MotionController(self.transport, self.clock.sleep)
+
+    async def test_starts_in_table_top(self) -> None:
+        self.assertEqual(self.motion.selected_mode, Mode.TABLE_TOP)
+
+    async def test_roll_sends_clamped_roll_then_stop(self) -> None:
+        self.assertTrue(await self.motion.roll(200, 90, 2000))
+        self.assertEqual(self.transport.sent, [protocol.roll(30, 90), protocol.stop()])
+        self.assertAlmostEqual(sum(self.clock.sleeps), 0.5)
+        self.assertEqual(self.motion.heading, 90)
+
+    async def test_turn_sends_speed_zero_roll_without_stop(self) -> None:
+        self.assertTrue(await self.motion.turn(45, 200))
+        self.assertEqual(self.transport.sent, [protocol.roll(0, 45)])
+
+    async def test_roll_refused_while_charging(self) -> None:
+        self.transport.power = CHARGING
+        self.assertFalse(await self.motion.roll(20, 0, 300))
+        self.assertEqual(self.transport.sent, [])
+
+    async def test_collision_during_roll_aborts_in_table_top(self) -> None:
+        async def collide(seconds: float) -> None:
+            self.motion.notify_collision(protocol.CollisionReport(80.0, 20))
+            await self.clock.sleep(seconds)
+
+        self.motion = motion.MotionController(self.transport, collide)
+        with self.assertRaises(motion.CollisionAbort):
+            await self.motion.roll(30, 0, 500)
+        self.assertEqual(self.transport.sent[-1], protocol.stop())
+
+    async def test_stop_always_sent_even_in_lights_only(self) -> None:
+        self.transport.power_fresh = False
+        await self.motion.stop()
+        self.assertEqual(self.transport.sent, [protocol.stop()])
+
+    async def test_wiggle_blocked_in_table_top(self) -> None:
+        self.assertFalse(await self.motion.wiggle(1.0, 300))
+        self.assertEqual(self.transport.sent, [])
+
+    async def test_wiggle_in_floor_caps_power_and_stops(self) -> None:
+        self.motion.set_mode(Mode.FLOOR)
+        self.assertTrue(await self.motion.wiggle(1.0, 400))
+        self.assertEqual(
+            self.transport.sent,
+            [protocol.raw_motors(-120, 120), protocol.raw_motors(120, -120), protocol.stop()],
+        )
+
+    async def test_center_head_skipped_in_lights_only(self) -> None:
+        self.transport.power = CHARGING
+        self.assertFalse(await self.motion.center_head())
+        self.transport.power = OK
+        self.assertTrue(await self.motion.center_head())
+        self.assertEqual(self.transport.sent, [protocol.self_level()])
+
+    async def test_set_mode_rejects_lights_only_selection(self) -> None:
+        with self.assertRaises(ValueError):
+            self.motion.set_mode(Mode.LIGHTS_ONLY)
+
+
+class MotionBoundaryTests(unittest.TestCase):
+    def test_only_motion_module_uses_motion_encoders(self) -> None:
+        offenders = []
+        for path in COMPONENT.rglob("*.py"):
+            if path.name in ("protocol.py", "motion.py"):
+                continue
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                names = []
+                if (
+                    isinstance(node, ast.Attribute)
+                    and isinstance(node.value, ast.Name)
+                    and node.value.id == "protocol"
+                ):
+                    names.append(node.attr)
+                elif isinstance(node, ast.ImportFrom) and (node.module or "").endswith("protocol"):
+                    names.extend(alias.name for alias in node.names)
+                if any(name in protocol.MOTION_ENCODERS for name in names):
+                    offenders.append(path.name)
+        self.assertEqual(offenders, [])
 
 
 if __name__ == "__main__":

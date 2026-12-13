@@ -8,6 +8,7 @@ their own stub modules before calling :func:`load`.
 
 from __future__ import annotations
 
+import asyncio
 import importlib
 import importlib.machinery
 import importlib.util
@@ -64,3 +65,23 @@ class FakeClock:
     async def sleep(self, seconds: float) -> None:
         self.sleeps.append(seconds)
         self.now += max(0.0, seconds)
+        await asyncio.sleep(0)  # yield, so cancellation can interleave as in real life
+
+
+class FakeTransport:
+    """Records commands sent through the motion/light transport interface."""
+
+    def __init__(self, power: object = None, power_fresh: bool = True) -> None:
+        self.sent: list[object] = []
+        self.power = power
+        self.power_fresh = power_fresh
+        self.fail_with: BaseException | None = None
+
+    async def send(self, command: object, *, want_reply: bool = False) -> None:
+        if self.fail_with is not None:
+            raise self.fail_with
+        self.sent.append(command)
+        await asyncio.sleep(0)
+
+    def cids(self) -> list[int]:
+        return [command.cid for command in self.sent]  # type: ignore[attr-defined]
