@@ -1,0 +1,301 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "title": "Set up Sphero BB-8",
+        "description": "Choose a BB-8 seen over Bluetooth, or enter its Bluetooth address (Settings > Devices & services > Bluetooth lists nearby devices).",
+        "data": {
+          "address": "Bluetooth address",
+          "name": "Name"
+        }
+      },
+      "bluetooth_confirm": {
+        "description": "Set up {name}?"
+      }
+    },
+    "error": {
+      "invalid_address": "Enter an address like AA:BB:CC:DD:EE:FF."
+    },
+    "abort": {
+      "already_configured": "This BB-8 is already set up.",
+      "not_supported": "This Bluetooth device can't be connected to."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "BB-8 options",
+        "data": {
+          "experimental_commands": "Experimental commands"
+        },
+        "data_description": {
+          "experimental_commands": "Send commands not yet verified on BB-8 hardware (Calibrate heading sets heading 0)."
+        }
+      }
+    }
+  },
+  "selector": {
+    "behaviour": {
+      "options": {
+        "happy": "Happy",
+        "excited": "Excited",
+        "curious": "Curious",
+        "confused": "Confused",
+        "thinking": "Thinking",
+        "agree": "Agree",
+        "disagree": "Disagree",
+        "sad": "Sad",
+        "scared": "Scared",
+        "angry": "Angry",
+        "shy": "Shy",
+        "proud": "Proud",
+        "love": "Love",
+        "surprised": "Surprised",
+        "sleepy": "Sleepy",
+        "greeting": "Greeting",
+        "goodbye": "Goodbye",
+        "alert": "Alert",
+        "celebrate": "Celebrate",
+        "droid_wake": "Droid wake",
+        "shimmy": "Shimmy",
+        "rainbow_dance": "Rainbow dance",
+        "panic_spin": "Panic spin",
+        "figure_eight": "Figure eight",
+        "patrol_circle": "Patrol circle",
+        "droid_charge": "Droid charge",
+        "motor_wiggle": "Motor wiggle"
+      }
+    },
+    "intensity": {
+      "options": {
+        "subtle": "Subtle",
+        "normal": "Normal",
+        "big": "Big"
+      }
+    }
+  },
+  "entity": {
+    "light": {
+      "main_led": {
+        "name": "Main LED"
+      },
+      "aim_led": {
+        "name": "Aim LED"
+      }
+    },
+    "sensor": {
+      "battery": {
+        "name": "Battery"
+      },
+      "battery_voltage": {
+        "name": "Battery voltage"
+      },
+      "power_state": {
+        "name": "Power state",
+        "state": {
+          "charging": "Charging",
+          "ok": "OK",
+          "low": "Low",
+          "critical": "Critical"
+        }
+      },
+      "firmware": {
+        "name": "Firmware"
+      },
+      "last_error": {
+        "name": "Last error"
+      },
+      "behaviour_status": {
+        "name": "Behaviour status",
+        "state": {
+          "idle": "Idle",
+          "running": "Running",
+          "finished": "Finished",
+          "cancelled": "Cancelled",
+          "failed": "Failed"
+        },
+        "state_attributes": {
+          "behaviour": {
+            "name": "Behaviour"
+          },
+          "detail": {
+            "name": "Detail"
+          }
+        }
+      }
+    },
+    "binary_sensor": {
+      "charging": {
+        "name": "Charging"
+      },
+      "connected": {
+        "name": "Connected"
+      },
+      "nearby": {
+        "name": "Nearby"
+      },
+      "collision": {
+        "name": "Collision"
+      }
+    },
+    "button": {
+      "wake": {
+        "name": "Wake"
+      },
+      "sleep": {
+        "name": "Sleep"
+      },
+      "stop": {
+        "name": "Stop"
+      },
+      "center_head": {
+        "name": "Center head"
+      },
+      "calibrate_heading": {
+        "name": "Calibrate heading"
+      }
+    },
+    "select": {
+      "movement_mode": {
+        "name": "Movement mode",
+        "state": {
+          "table_top": "Table top",
+          "floor": "Floor",
+          "lights_only": "Lights only"
+        }
+      },
+      "behaviour": {
+        "name": "Behaviour",
+        "state": {
+          "idle": "Idle",
+          "happy": "Happy",
+          "excited": "Excited",
+          "curious": "Curious",
+          "confused": "Confused",
+          "thinking": "Thinking",
+          "agree": "Agree",
+          "disagree": "Disagree",
+          "sad": "Sad",
+          "scared": "Scared",
+          "angry": "Angry",
+          "shy": "Shy",
+          "proud": "Proud",
+          "love": "Love",
+          "surprised": "Surprised",
+          "sleepy": "Sleepy",
+          "greeting": "Greeting",
+          "goodbye": "Goodbye",
+          "alert": "Alert",
+          "celebrate": "Celebrate",
+          "droid_wake": "Droid wake",
+          "shimmy": "Shimmy",
+          "rainbow_dance": "Rainbow dance",
+          "panic_spin": "Panic spin",
+          "figure_eight": "Figure eight",
+          "patrol_circle": "Patrol circle",
+          "droid_charge": "Droid charge",
+          "motor_wiggle": "Motor wiggle"
+        }
+      }
+    },
+    "switch": {
+      "stay_awake": {
+        "name": "Stay awake"
+      }
+    },
+    "number": {
+      "linger_time": {
+        "name": "Linger time"
+      }
+    }
+  },
+  "services": {
+    "play_behaviour": {
+      "name": "Play behaviour",
+      "description": "Make BB-8 act out a feeling with movement and light.",
+      "fields": {
+        "behaviour": {
+          "name": "Behaviour",
+          "description": "The feeling or routine to act out. list_behaviours describes each one."
+        },
+        "intensity": {
+          "name": "Intensity",
+          "description": "Subtle, normal or big; never beyond the movement mode's limits."
+        },
+        "color": {
+          "name": "Colour",
+          "description": "Optional colour to use instead of the behaviour's own first colour."
+        },
+        "device_id": {
+          "name": "Device",
+          "description": "The BB-8 to control. Optional when only one is set up."
+        }
+      }
+    },
+    "list_behaviours": {
+      "name": "List behaviours",
+      "description": "Return the behaviours available in the current movement mode, with a description of each feeling.",
+      "fields": {
+        "device_id": {
+          "name": "Device",
+          "description": "The BB-8 to control. Optional when only one is set up."
+        }
+      }
+    },
+    "stop": {
+      "name": "Stop",
+      "description": "Stop moving and cancel any behaviour.",
+      "fields": {
+        "device_id": {
+          "name": "Device",
+          "description": "The BB-8 to control. Optional when only one is set up."
+        }
+      }
+    },
+    "roll": {
+      "name": "Roll",
+      "description": "Roll in a direction; clamped to the movement mode's limits and always followed by a stop.",
+      "fields": {
+        "heading": {
+          "name": "Heading",
+          "description": "Direction in degrees; 0 is BB-8's calibrated forward."
+        },
+        "speed": {
+          "name": "Speed",
+          "description": "Percentage of the movement mode's speed limit."
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "Seconds to roll before stopping."
+        },
+        "device_id": {
+          "name": "Device",
+          "description": "The BB-8 to control. Optional when only one is set up."
+        }
+      }
+    },
+    "set_lights": {
+      "name": "Set lights",
+      "description": "Set the main LED colour and brightness and the aim LED in one call.",
+      "fields": {
+        "rgb_color": {
+          "name": "Colour",
+          "description": "Main LED colour."
+        },
+        "brightness": {
+          "name": "Brightness",
+          "description": "Main LED brightness, 0-255."
+        },
+        "aim": {
+          "name": "Aim LED",
+          "description": "Aim (tail) LED brightness, 0-255."
+        },
+        "device_id": {
+          "name": "Device",
+          "description": "The BB-8 to control. Optional when only one is set up."
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,125 @@
+play_behaviour:
+  fields:
+    behaviour:
+      required: true
+      example: happy
+      selector:
+        select:
+          translation_key: behaviour
+          options:
+            - happy
+            - excited
+            - curious
+            - confused
+            - thinking
+            - agree
+            - disagree
+            - sad
+            - scared
+            - angry
+            - shy
+            - proud
+            - love
+            - surprised
+            - sleepy
+            - greeting
+            - goodbye
+            - alert
+            - celebrate
+            - droid_wake
+            - shimmy
+            - rainbow_dance
+            - panic_spin
+            - figure_eight
+            - patrol_circle
+            - droid_charge
+            - motor_wiggle
+    intensity:
+      required: false
+      default: normal
+      selector:
+        select:
+          translation_key: intensity
+          options:
+            - subtle
+            - normal
+            - big
+    color:
+      required: false
+      example: [255, 200, 60]
+      selector:
+        color_rgb:
+    device_id:
+      required: false
+      selector:
+        device:
+          integration: sphero_bb8_ble
+list_behaviours:
+  fields:
+    device_id:
+      required: false
+      selector:
+        device:
+          integration: sphero_bb8_ble
+stop:
+  fields:
+    device_id:
+      required: false
+      selector:
+        device:
+          integration: sphero_bb8_ble
+roll:
+  fields:
+    heading:
+      required: true
+      example: 0
+      selector:
+        number:
+          min: 0
+          max: 359
+          unit_of_measurement: "°"
+    speed:
+      required: true
+      example: 50
+      selector:
+        number:
+          min: 0
+          max: 100
+          unit_of_measurement: "%"
+    duration:
+      required: true
+      example: 1
+      selector:
+        number:
+          min: 0.1
+          max: 10
+          step: 0.1
+          unit_of_measurement: s
+    device_id:
+      required: false
+      selector:
+        device:
+          integration: sphero_bb8_ble
+set_lights:
+  fields:
+    rgb_color:
+      required: false
+      selector:
+        color_rgb:
+    brightness:
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 255
+    aim:
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 255
+    device_id:
+      required: false
+      selector:
+        device:
+          integration: sphero_bb8_ble
