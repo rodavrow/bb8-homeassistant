@@ -60,7 +60,13 @@ class MetadataTests(unittest.TestCase):
                 found += 1
                 with self.subTest(platform=platform, key=key):
                     self.assertIn(key, self.translations["entity"][platform])
-        self.assertEqual(found, 21)
+        with patch.dict(sys.modules, stub_modules()):
+            generated = [d.key for d in load("number").MOVEMENT_LIMITS]
+            unload_all()
+        for key in generated:
+            with self.subTest(platform="number", key=key):
+                self.assertIn(key, self.translations["entity"]["number"])
+        self.assertEqual(found + len(generated), 29)
 
     def test_regression_package_names_do_not_shadow_submodules(self) -> None:
         # Importing a submodule rebinds its name in the package namespace, so a
@@ -181,6 +187,44 @@ class SensorTests(EntityHarness):
         held.coordinator.data = {"battery": 80, "voltage": 7.9}
         self.assertEqual((before, [entity.available for entity in entities]),
                          ([False, False], [True, True]))
+
+
+class MovementLimitNumberTests(EntityHarness):
+    def make(self, key: str, restored: float | None = None) -> tuple[Any, Any]:
+        number = load("number")
+        controller = AsyncMock()
+        controller.motion = self.motion.MotionController(AsyncMock(), AsyncMock())
+        controller.set_movement_limit = controller.motion.set_limit
+        description = next(d for d in number.MOVEMENT_LIMITS if d.key == key)
+        entity = number.MovementLimitNumber(runtime(controller), description)
+        entity.restored = restored
+        entity.async_write_ha_state = lambda: None
+        return entity, controller
+
+    async def test_speed_shown_and_set_as_percent_of_full_speed(self) -> None:
+        entity, controller = self.make("floor_speed")
+        before = entity.native_value
+        await entity.async_set_native_value(100)
+        floor = self.motion.MovementMode.FLOOR
+        self.assertEqual((before, controller.motion.limits_for(floor).speed_cap), (71, 255))
+
+    async def test_roll_time_in_seconds(self) -> None:
+        entity, controller = self.make("table_top_roll_time")
+        await entity.async_set_native_value(1.2)
+        top = self.motion.MovementMode.TABLE_TOP
+        self.assertEqual(controller.motion.limits_for(top).max_roll_ms, 1200)
+
+    async def test_restored_value_is_applied_on_start(self) -> None:
+        entity, controller = self.make("floor_movement_scale", restored=2.5)
+        await entity.async_added_to_hass()
+        floor = self.motion.MovementMode.FLOOR
+        self.assertEqual(controller.motion.limits_for(floor).movement_scale, 2.5)
+
+    async def test_out_of_range_restored_value_is_ignored(self) -> None:
+        entity, controller = self.make("table_top_speed", restored=90)
+        await entity.async_added_to_hass()
+        top = self.motion.MovementMode.TABLE_TOP
+        self.assertEqual(controller.motion.limits_for(top).speed_cap, 30)
 
 
 class LightEntityTests(EntityHarness):

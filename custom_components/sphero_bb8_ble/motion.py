@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from types import MappingProxyType
 from typing import Protocol
@@ -33,6 +33,8 @@ class ModeLimits:
     # Collisions at or above this magnitude abort the behaviour; None never aborts.
     # Any collision still cuts the current roll short.
     collision_abort_magnitude: float | None
+    # Stretches each behaviour roll's duration (turns are not stretched).
+    movement_scale: float = 1.0
 
 
 # Collision magnitudes use the accelerometer units BB-8 reports; detection is configured
@@ -44,6 +46,25 @@ LIMITS: Mapping[MovementMode, ModeLimits] = MappingProxyType(
         MovementMode.TABLE_TOP: ModeLimits(30, 500, 15_000, 15.0, None, 0.0),
         MovementMode.FLOOR: ModeLimits(180, 2_000, 60_000, 300.0, 120, FLOOR_HARD_COLLISION),
         MovementMode.LIGHTS_ONLY: ModeLimits(0, 0, 60_000, 0.0, None, None),
+    }
+)
+
+# What a user or agent may tune, per mode, and the hard bounds that keep it safe.
+# Table top stays slow and short so BB-8 can't be driven off a table edge.
+LIMIT_BOUNDS: Mapping[MovementMode, Mapping[str, tuple[float, float]]] = MappingProxyType(
+    {
+        MovementMode.TABLE_TOP: MappingProxyType({
+            "speed_cap": (5, 102),  # up to 40% of full speed
+            "max_roll_ms": (100, 1_500),
+            "displacement_budget_cm": (5, 50),
+            "movement_scale": (0.5, 4.0),
+        }),
+        MovementMode.FLOOR: MappingProxyType({
+            "speed_cap": (20, 255),
+            "max_roll_ms": (250, 4_000),
+            "displacement_budget_cm": (50, 1_000),
+            "movement_scale": (0.5, 4.0),
+        }),
     }
 )
 
@@ -159,6 +180,7 @@ class MotionController:
         self._abort = False  # ends the behaviour at the next step
         self.selected_mode = MovementMode.TABLE_TOP
         self.heading = 0
+        self._limits: dict[MovementMode, ModeLimits] = dict(LIMITS)
 
     def set_mode(self, mode: MovementMode) -> None:
         self.selected_mode = mode
@@ -176,7 +198,29 @@ class MotionController:
 
     @property
     def limits(self) -> ModeLimits:
-        return LIMITS[self.effective_mode]
+        return self._limits[self.effective_mode]
+
+    def limits_for(self, mode: MovementMode) -> ModeLimits:
+        return self._limits[mode]
+
+    def set_limit(self, mode: MovementMode, name: str, value: float) -> None:
+        """Tune one limit of a mode within LIMIT_BOUNDS. Raises ValueError otherwise."""
+        bounds = LIMIT_BOUNDS.get(mode)
+        if bounds is None or name not in bounds:
+            raise ValueError(f"{name} can't be tuned for {mode} mode")
+        low, high = bounds[name]
+        if not low <= value <= high:
+            raise ValueError(f"{name} for {mode} mode must be between {low} and {high}")
+        current = self._limits[mode]
+        if name == "speed_cap":
+            current = replace(current, speed_cap=round(value))
+        elif name == "max_roll_ms":
+            current = replace(current, max_roll_ms=round(value))
+        elif name == "displacement_budget_cm":
+            current = replace(current, displacement_budget_cm=float(value))
+        else:
+            current = replace(current, movement_scale=float(value))
+        self._limits[mode] = current
 
     def begin_behaviour(self) -> None:
         self._tracker.reset()

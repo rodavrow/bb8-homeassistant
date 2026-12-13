@@ -218,6 +218,30 @@
     "number": {
       "linger_time": {
         "name": "Linger time"
+      },
+      "table_top_speed": {
+        "name": "Table top top speed"
+      },
+      "table_top_roll_time": {
+        "name": "Table top longest roll"
+      },
+      "table_top_distance": {
+        "name": "Table top distance budget"
+      },
+      "table_top_movement_scale": {
+        "name": "Table top movement scale"
+      },
+      "floor_speed": {
+        "name": "Floor top speed"
+      },
+      "floor_roll_time": {
+        "name": "Floor longest roll"
+      },
+      "floor_distance": {
+        "name": "Floor distance budget"
+      },
+      "floor_movement_scale": {
+        "name": "Floor movement scale"
       }
     }
   },

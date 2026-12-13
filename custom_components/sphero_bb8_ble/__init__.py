@@ -222,7 +222,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         except BB8Error as err:
             _LOGGER.debug("Could not put %s to sleep on shutdown: %s", api.name, err)
 
-    entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, sleep_on_stop))
+    # async_listen, not async_listen_once: a once-listener removes itself after firing, and
+    # removing it again on unload logs an error.
+    entry.async_on_unload(hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, sleep_on_stop))
 
     entry.runtime_data = RuntimeData(api=api, controller=controller, coordinator=coordinator)
     coordinator.async_push()

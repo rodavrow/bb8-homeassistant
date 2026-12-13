@@ -223,7 +223,10 @@ class BehaviourEngine:
                     await self._wait_ms(duration)
                     return
                 heading = (run.base_heading + offset + (180 if reverse else 0)) % 360
-                roll_speed = round(fraction * self._motion.limits.speed_cap)
+                limits = self._motion.limits
+                roll_speed = round(fraction * limits.speed_cap)
+                if roll_speed > 0:
+                    duration = round(duration * limits.movement_scale)
                 if not await self._motion.roll(roll_speed, heading, duration):
                     self.refusals += 1
                     await self._wait_ms(duration)
