@@ -13,8 +13,9 @@ from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
 
+from ..moods.model import MOOD_COLOURS, RGB
+
 Num = int | float | tuple[float, float]
-RGB = tuple[int, int, int]
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,28 +103,6 @@ class Intensity(StrEnum):
 
 INTENSITY_FACTOR: Mapping[Intensity, float] = MappingProxyType(
     {Intensity.SUBTLE: 0.6, Intensity.NORMAL: 1.0, Intensity.BIG: 1.3}
-)
-
-MOOD_COLOURS: Mapping[str, RGB] = MappingProxyType(
-    {
-        "off": (0, 0, 0),
-        "white": (255, 255, 255),
-        "red": (255, 0, 0),
-        "red_orange": (255, 69, 0),
-        "orange": (255, 120, 0),
-        "amber": (255, 170, 0),
-        "gold": (255, 190, 40),
-        "yellow": (255, 230, 0),
-        "warm_yellow": (255, 200, 60),
-        "green": (0, 255, 0),
-        "cyan": (0, 220, 255),
-        "blue": (0, 0, 255),
-        "blue_white": (150, 180, 255),
-        "dim_blue": (0, 0, 60),
-        "purple": (140, 0, 255),
-        "pink": (255, 80, 160),
-        "pink_red": (255, 30, 80),
-    }
 )
 
 
