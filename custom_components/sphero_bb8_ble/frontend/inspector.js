@@ -320,7 +320,8 @@ export class BB8Inspector extends HTMLElement {
       this._number("From (ms)", section.from, time, set("from", "Change repeat")),
       this._number("To (ms)", section.to, time, set("to", "Change repeat")),
       this._number("Plays", section.count, { min: 1, max: 10 }, set("count", "Change repeat")),
-      this._check("Mirror turns on every other pass", section.mirror,
+      this._check("Mirror this section's turns at random (left or right, each run)",
+        section.mirror,
         set("mirror", "Change repeat")),
       this._remove("Remove repeat", () => this._edit((mood, variant) => {
         variant.repeats.splice(index, 1);

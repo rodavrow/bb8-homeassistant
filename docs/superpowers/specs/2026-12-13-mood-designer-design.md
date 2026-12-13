@@ -109,7 +109,9 @@ that without a code release.
   together, replacing `Repeat(mirror=True)`.
 - **Repeat sections:** a variant may list `"repeats": [{"from": ms, "to": ms, "count": n,
   "mirror": bool}]`. The span `[from, to)` on all three tracks plays `count` times in a row
-  (later clips shift by the added time); `mirror` alternates left/right turn offsets per pass.
+  (later clips shift by the added time); `mirror` flips the section's turn offsets left or
+  right at random each run, the same way on every pass (planning ruling: matches 0.1.0's
+  `Repeat(mirror=True)`; an alternating option can be added later).
   Intensity scales `count` exactly as today (`max(1, round(count × factor))`), and flash/pulse
   `count` scales the same way. Sections may not overlap or cut through a clip. (Builder-check
   Q2, my call: preserves today's subtle/big difference for the 14 built-ins that repeat.)

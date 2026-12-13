@@ -335,7 +335,7 @@ export class BB8Timeline extends HTMLElement {
       block.dataset.index = String(index);
       block.style.left = `${section.from * scale}px`;
       block.style.width = `${Math.max(12, (section.to - section.from) * scale)}px`;
-      block.textContent = `× ${typeof section.count === "object" ? `${section.count.min}–${section.count.max}` : section.count}${section.mirror ? " mirrored" : ""}`;
+      block.textContent = `× ${typeof section.count === "object" ? `${section.count.min}–${section.count.max}` : section.count}${section.mirror ? " either way" : ""}`;
       block.addEventListener("click", () => this._send("select", { type: "repeat", index }));
       lane.append(block);
     });

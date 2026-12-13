@@ -44,6 +44,13 @@ class FrontendTests(unittest.TestCase):
         offered = set(re.findall(r'^\s{4}"(\w+)":', block.group(1), re.MULTILINE))
         self.assertEqual(used, offered)
 
+    def test_regression_repeat_mirror_label_matches_the_player(self) -> None:
+        # The player mirrors a whole section one way per run (compile.py section_signs);
+        # it never alternates left and right between passes.
+        inspector = source("inspector.js")
+        self.assertNotIn("every other pass", inspector)
+        self.assertIn("Mirror this section's turns at random", inspector)
+
     def test_limits_shown_in_the_panel_match_the_model(self) -> None:
         model = load("moods.model")
         mood_js = source("mood.js")
