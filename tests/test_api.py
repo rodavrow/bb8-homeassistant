@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import sys
 import unittest
 from types import SimpleNamespace
@@ -148,6 +149,15 @@ class HandshakeTests(ApiHarness):
             await self.api.async_connect()
 
 
+    async def test_connect_attempts_bounded_by_connect_timeout(self) -> None:
+        async def hang(*args: Any, **kwargs: Any) -> None:
+            await asyncio.Event().wait()
+
+        self.api_module.establish_connection = hang
+        self.api_module.CONNECT_TIMEOUT_S = 0.05
+        with self.assertRaises(self.api_module.BB8Error):
+            await asyncio.wait_for(self.api.async_connect(), timeout=2)
+
 class SendTests(ApiHarness):
     async def test_packets_spaced_50ms(self) -> None:
         await self.api.async_connect()
@@ -162,6 +172,10 @@ class SendTests(ApiHarness):
         self.assertTrue(self.api.is_connected)
         self.assertEqual(self.client.commands()[-1], protocol.encode(protocol.set_back_led(9),
                                                                      self.client.commands()[-1][4]))
+
+    async def test_send_without_connect_is_dropped_when_disconnected(self) -> None:
+        await self.api.send(protocol.stop(), connect=False)
+        self.assertEqual((self.clients, self.api.is_connected), ([], False))
 
     async def test_sync_reply_matched_by_seq(self) -> None:
         await self.api.async_connect()

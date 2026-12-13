@@ -77,7 +77,9 @@ class FakeTransport:
         self.power_fresh = power_fresh
         self.fail_with: BaseException | None = None
 
-    async def send(self, command: object, *, want_reply: bool = False) -> None:
+    async def send(
+        self, command: object, *, want_reply: bool = False, connect: bool = True
+    ) -> None:
         if self.fail_with is not None:
             raise self.fail_with
         self.sent.append(command)

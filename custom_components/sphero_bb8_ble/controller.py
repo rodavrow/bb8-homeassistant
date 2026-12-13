@@ -169,9 +169,10 @@ class BB8Controller:
 
     # --- manual control ----------------------------------------------------
 
-    async def _interrupt(self) -> None:
-        """Manual commands cancel a running behaviour first."""
-        await self.engine.cancel(restore=False)
+    async def _interrupt(self, *, restore_lights: bool = True) -> None:
+        """Manual commands cancel a running behaviour first, putting the lights back
+        so entity state stays true; only a new main-light setting skips the restore."""
+        await self.engine.cancel(restore=restore_lights)
 
     async def stop(self) -> None:
         await self._interrupt()
@@ -194,7 +195,7 @@ class BB8Controller:
     async def set_main_light(
         self, rgb: RGB | None = None, brightness: int | None = None, on: bool = True
     ) -> None:
-        await self._interrupt()
+        await self._interrupt(restore_lights=False)
         await self.lights.set_main_light(rgb=rgb, brightness=brightness, on=on)
 
     async def set_aim(self, brightness: int) -> None:

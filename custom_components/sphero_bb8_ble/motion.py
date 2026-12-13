@@ -130,7 +130,9 @@ class MotionTransport(Protocol):
     power: PowerReport | None
     power_fresh: bool
 
-    async def send(self, command: Command, *, want_reply: bool = False) -> object: ...
+    async def send(
+        self, command: Command, *, want_reply: bool = False, connect: bool = True
+    ) -> object: ...
 
 
 class MotionController:
@@ -148,6 +150,11 @@ class MotionController:
 
     def set_mode(self, mode: MovementMode) -> None:
         self.selected_mode = mode
+
+    async def _send(self, command: Command) -> None:
+        # Motion never opens a session: callers connect first. After a drop these sends
+        # are dropped, so a cancelled behaviour's final stop can't wake BB-8 again.
+        await self._transport.send(command, connect=False)
 
     @property
     def effective_mode(self) -> MovementMode:
@@ -184,13 +191,13 @@ class MotionController:
         if plan is None:
             return False
         self._collided = False
-        await self._transport.send(protocol.roll(plan.speed, plan.heading))
+        await self._send(protocol.roll(plan.speed, plan.heading))
         self.heading = plan.heading
         try:
             spent = await self._hold(plan.ms)
         finally:
             if plan.speed > 0:
-                await self._transport.send(protocol.stop())
+                await self._send(protocol.stop())
         self._tracker.commit(plan.speed, plan.heading, spent)
         if self._collided and limits.abort_on_collision:
             raise CollisionAbort
@@ -208,25 +215,25 @@ class MotionController:
         power = max(0, min(cap, round(power_fraction * cap)))
         half = max(0, min(ms, self.limits.max_roll_ms)) // 2
         try:
-            await self._transport.send(protocol.raw_motors(-power, power))
+            await self._send(protocol.raw_motors(-power, power))
             await self._sleep(half / 1000)
-            await self._transport.send(protocol.raw_motors(power, -power))
+            await self._send(protocol.raw_motors(power, -power))
             await self._sleep(half / 1000)
         finally:
-            await self._transport.send(protocol.stop())
+            await self._send(protocol.stop())
         return True
 
     async def center_head(self) -> bool:
         if self.effective_mode is MovementMode.LIGHTS_ONLY:
             return False
-        await self._transport.send(protocol.self_level())
+        await self._send(protocol.self_level())
         return True
 
     async def set_heading_zero(self) -> None:
         """Adopt the current orientation as heading 0 (unverified on BB-8)."""
-        await self._transport.send(protocol.set_heading(0))
+        await self._send(protocol.set_heading(0))
         self.heading = 0
 
     async def stop(self) -> None:
         """Always allowed, in every mode."""
-        await self._transport.send(protocol.stop())
+        await self._send(protocol.stop())

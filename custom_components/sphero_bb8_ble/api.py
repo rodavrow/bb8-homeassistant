@@ -262,18 +262,20 @@ class BB8Api:
         self._connecting = True
         self._publish()
         try:
-            client = await establish_connection(
-                BleakClientWithServiceCache,
-                ble_device,
-                self.name,
-                disconnected_callback=self._on_disconnect,
-                max_attempts=3,
-                use_services_cache=True,
-            )
-            self._client = client
-            self._reassembler = protocol.Reassembler()
-            self.power_fresh = False
+            # One budget for every attempt plus the handshake, so an action against an
+            # unreachable BB-8 fails within CONNECT_TIMEOUT_S rather than after all retries.
             async with asyncio.timeout(CONNECT_TIMEOUT_S):
+                client = await establish_connection(
+                    BleakClientWithServiceCache,
+                    ble_device,
+                    self.name,
+                    disconnected_callback=self._on_disconnect,
+                    max_attempts=3,
+                    use_services_cache=True,
+                )
+                self._client = client
+                self._reassembler = protocol.Reassembler()
+                self.power_fresh = False
                 await self._handshake(client)
             if self._client is not client or not client.is_connected:
                 raise BB8Error("BB-8 disconnected during the handshake")
@@ -406,11 +408,16 @@ class BB8Api:
                 self._publish()
 
     async def send(
-        self, command: Command, *, want_reply: bool = False, timeout: float = 2.0
+        self,
+        command: Command,
+        *,
+        want_reply: bool = False,
+        timeout: float = 2.0,
+        connect: bool = True,
     ) -> SyncReply | None:
-        """Send a command, connecting first if needed (an explicit action)."""
+        """Send a command. ``connect=False`` drops it silently when not connected."""
         if not want_reply:
-            await self._send(command, None, activity=True, connect=True)
+            await self._send(command, None, activity=True, connect=connect)
             return None
         future: asyncio.Future[SyncReply] = asyncio.get_running_loop().create_future()
 
@@ -418,7 +425,7 @@ class BB8Api:
             if not future.done():
                 future.set_result(reply)
 
-        await self._send(command, resolve, activity=True, connect=True)
+        await self._send(command, resolve, activity=True, connect=connect)
         try:
             async with asyncio.timeout(timeout):
                 return await future

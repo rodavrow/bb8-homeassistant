@@ -26,6 +26,7 @@ class FakeApi:
         self.stay_awake = False
         self.linger = 180
         self.slept = False
+        self.connects = 0
         self.disconnect_listeners: list[Any] = []
         self.collision_listeners: list[Any] = []
 
@@ -33,14 +34,18 @@ class FakeApi:
     def charging(self) -> bool:
         return self.power.state is self.protocol.PowerState.CHARGING
 
-    async def send(self, command: Any, *, want_reply: bool = False) -> None:
+    async def send(self, command: Any, *, want_reply: bool = False, connect: bool = True) -> None:
         if not self.connected:
+            if not connect:
+                return
             await self.async_connect()
         self.sent.append(command)
 
     async def async_connect(self) -> None:
         if not self.reachable:
             raise self.errors.BB8NotFoundError("BB-8 AA is not reachable")
+        if not self.connected:
+            self.connects += 1
         self.connected = True
 
     async def async_wake(self) -> None:
@@ -127,6 +132,27 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.controller.status.state, "failed")
         self.assertEqual(self.controller.status.detail, "disconnected")
         self.assertEqual(self.controller.motion.selected_mode, self.motion_module.MovementMode.TABLE_TOP)
+
+    async def test_regression_drop_mid_behaviour_does_not_reconnect(self) -> None:
+        await self.controller.play_behaviour("greeting")
+        await self.clock.sleep(0)
+        self.api.drop()
+        await self.controller.async_wait_idle()
+        await self.controller.engine.wait()
+        self.assertEqual((self.api.connects, self.api.connected), (0, False))
+
+    async def test_stop_while_disconnected_does_not_wake_bb8(self) -> None:
+        self.api.connected = False
+        await self.controller.stop()
+        self.assertEqual((self.api.connects, self.api.sent), (0, []))
+
+    async def test_stop_during_behaviour_restores_lights(self) -> None:
+        await self.controller.set_main_light(rgb=(0, 0, 255), brightness=255, on=True)
+        await self.controller.play_behaviour("angry")
+        await self.clock.sleep(0)
+        await self.controller.stop()
+        rgb = [c for c in self.api.sent if c.cid == self.protocol.set_rgb(0, 0, 0).cid]
+        self.assertEqual(rgb[-1], self.protocol.set_rgb(0, 0, 255))
 
     async def test_floor_only_behaviour_rejected_in_table_top(self) -> None:
         with self.assertRaises(self.api_module.BB8Error) as caught:
