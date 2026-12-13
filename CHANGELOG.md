@@ -4,6 +4,14 @@ All notable changes to this integration are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.0-dev.3] - 2026-12-13
+
+### Fixed
+
+- **Commands work on real hardware.** BB-8 refused every command with
+  "Insufficient authorization". Its unlock step must come before subscribing to
+  replies; the connection handshake now unlocks first.
+
 ## [0.1.0-dev.2] - 2026-12-13
 
 Second development pre-release: setup that finds BB-8, plus the review follow-ups.
