@@ -19,7 +19,6 @@ from homeassistant.core import (
 )
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
-from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
 
@@ -37,6 +36,7 @@ from .const import (
 )
 from .controller import BB8Controller
 from .coordinator import BB8Coordinator
+from .device import entry_device_id
 from .models import RuntimeData
 from .mood_services import async_register_mood_services
 from .mood_store import async_get_library
@@ -164,10 +164,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     coordinator = BB8Coordinator(hass, entry, api, controller)
 
     def device_id() -> str | None:
-        # One device per entry. Looking it up by identifier is deprecated (identifiers are
-        # no longer unique across entries) and the replacements need a newer HA than 2026.3.
-        devices = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
-        return devices[0].id if devices else None
+        return entry_device_id(hass, entry.entry_id)
 
     @callback
     def on_event(kind: str, payload: dict[str, Any]) -> None:
