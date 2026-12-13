@@ -192,6 +192,13 @@ class EngineTests(EngineHarness):
         self.assertEqual(self.engine.status.state, "failed")
         self.assertEqual(self.engine.status.detail, "link lost")
 
+    async def test_first_fade_starts_from_the_colour_already_showing(self) -> None:
+        await self.lights.set_main_light(rgb=(0, 0, 255), brightness=255, on=True)
+        self.transport.sent.clear()
+        await self.play(behaviour(S.Light((255, 0, 0), fade_ms=180)))
+        first_frame = next(c for c in self.transport.sent if c.cid == RGB_CID)
+        self.assertEqual(first_frame, protocol.set_rgb(85, 0, 170))
+
     async def test_fade_steps_every_60ms(self) -> None:
         await self.play(behaviour(S.Light((0, 0, 0)), S.Light((240, 0, 0), fade_ms=240)))
         shown = [c.data for c in self.transport.sent if c.cid == RGB_CID]

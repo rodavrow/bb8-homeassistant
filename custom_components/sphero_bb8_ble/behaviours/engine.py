@@ -133,6 +133,7 @@ class BehaviourEngine:
             deadline=self._clock() + self._motion.limits.max_behaviour_ms / 1000,
             color_override=color_override,
             motion_allowed=self._motion.effective_mode is not MovementMode.LIGHTS_ONLY,
+            shown=self._lights.shown,
         )
         self.refusals = 0
         self._publish(BehaviourStatus("running", behaviour.name, None))
