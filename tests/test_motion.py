@@ -151,9 +151,10 @@ class MotionControllerTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await self.motion.center_head())
         self.assertEqual(self.transport.sent, [protocol.self_level()])
 
-    async def test_set_mode_rejects_lights_only_selection(self) -> None:
-        with self.assertRaises(ValueError):
-            self.motion.set_mode(Mode.LIGHTS_ONLY)
+    async def test_lights_only_can_be_selected_to_keep_bb8_still(self) -> None:
+        self.motion.set_mode(Mode.LIGHTS_ONLY)
+        self.assertEqual(self.motion.effective_mode, Mode.LIGHTS_ONLY)
+        self.assertFalse(await self.motion.turn(90, 100))
 
 
 class MotionBoundaryTests(unittest.TestCase):

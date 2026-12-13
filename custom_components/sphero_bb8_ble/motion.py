@@ -147,8 +147,6 @@ class MotionController:
         self.heading = 0
 
     def set_mode(self, mode: MovementMode) -> None:
-        if mode is MovementMode.LIGHTS_ONLY:
-            raise ValueError("Lights only is applied automatically and cannot be selected")
         self.selected_mode = mode
 
     @property
