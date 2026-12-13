@@ -336,28 +336,6 @@ class MotionController:
     def clear_bump(self) -> None:
         self._bumped = False
 
-    async def turn(self, heading: int, ms: int) -> bool:
-        """Turn in place to ``heading`` and hold for ``ms``."""
-        return await self.roll(0, heading, ms)
-
-    async def wiggle(self, power_fraction: float, ms: int) -> bool:
-        """Pivot left then right on the raw motors (Floor only), then stop."""
-        cap = self.limits.raw_motor_power_cap
-        if cap is None:
-            return False
-        power = max(0, min(cap, round(power_fraction * cap)))
-        half = max(0, min(ms, self.limits.max_roll_ms)) // 2
-        try:
-            await self._send(protocol.raw_motors(-power, power))
-            await self._sleep(half / 1000)
-            await self._send(protocol.raw_motors(power, -power))
-            await self._sleep(half / 1000)
-        finally:
-            await self._send(protocol.stop(self.heading))
-            # Raw motor commands switch self-balancing off; switch it back on.
-            await self._send(protocol.set_stabilisation(True))
-        return True
-
     async def center_head(self) -> bool:
         if self.effective_mode is MovementMode.LIGHTS_ONLY:
             return False

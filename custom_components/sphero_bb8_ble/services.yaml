@@ -6,6 +6,7 @@ play_behaviour:
       selector:
         select:
           translation_key: behaviour
+          custom_value: true
           options:
             - happy
             - excited

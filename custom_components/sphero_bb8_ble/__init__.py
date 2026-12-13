@@ -25,8 +25,6 @@ from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
 
 from .api import BB8Api, BB8Error
-from .behaviours.library import BY_NAME
-from .behaviours.steps import Intensity
 from .const import (
     CONF_EXPERIMENTAL,
     DOMAIN,
@@ -41,6 +39,7 @@ from .const import (
 from .controller import BB8Controller
 from .coordinator import BB8Coordinator
 from .models import RuntimeData
+from .moods.compile import Intensity
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -64,7 +63,8 @@ _RGB = vol.All(vol.ExactSequence([_BYTE, _BYTE, _BYTE]), vol.Coerce(tuple))
 
 PLAY_SCHEMA = vol.Schema(
     {
-        vol.Required("behaviour"): vol.In(list(BY_NAME)),
+        # Any saved mood name: checked at call time against the live library.
+        vol.Required("behaviour"): cv.string,
         vol.Optional("intensity", default=Intensity.NORMAL.value): vol.In(
             [i.value for i in Intensity]
         ),

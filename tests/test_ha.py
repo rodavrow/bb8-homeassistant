@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock, patch
 from fakes import COMPONENT, load, unload_all
 from ha_stubs import runtime, stub_modules
 
-library = load("behaviours.library")
+builtin = load("moods.builtin")
 
 
 def services_yaml() -> str:
@@ -35,8 +35,12 @@ class MetadataTests(unittest.TestCase):
             (COMPONENT / "translations" / "en.json").read_text(encoding="utf-8")
         )
 
-    def test_services_yaml_behaviour_options_match_library(self) -> None:
-        self.assertEqual(behaviour_options(services_yaml()), [b.name for b in library.BEHAVIOURS])
+    def test_services_yaml_behaviour_options_match_builtins(self) -> None:
+        self.assertEqual(behaviour_options(services_yaml()), list(builtin.BUILTIN_NAMES))
+
+    def test_services_yaml_behaviour_accepts_custom_moods(self) -> None:
+        block = services_yaml().split("play_behaviour:", 1)[1].split("intensity:", 1)[0]
+        self.assertIn("custom_value: true", block)
 
     def test_translations_cover_all_services(self) -> None:
         services = top_level_keys(services_yaml())
@@ -74,7 +78,7 @@ class MetadataTests(unittest.TestCase):
         # ``.bluetooth`` loads (found by the real-HA smoke test).
         import ast
 
-        submodules = {path.stem for path in COMPONENT.glob("*.py")} | {"behaviours"}
+        submodules = {path.stem for path in COMPONENT.glob("*.py")} | {"moods"}
         tree = ast.parse((COMPONENT / "__init__.py").read_text(encoding="utf-8"))
         bound = set()
         for node in tree.body:
@@ -100,7 +104,7 @@ class MetadataTests(unittest.TestCase):
 
     def test_behaviour_select_states_translated(self) -> None:
         states = self.translations["entity"]["select"]["behaviour"]["state"]
-        self.assertEqual(set(states), {"idle", *[b.name for b in library.BEHAVIOURS]})
+        self.assertEqual(set(states), {"idle", *builtin.BUILTIN_NAMES})
 
 
 class EntityHarness(unittest.IsolatedAsyncioTestCase):
