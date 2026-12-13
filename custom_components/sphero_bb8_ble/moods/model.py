@@ -348,10 +348,11 @@ def _repeat(data: Any, path: str) -> RepeatSection:
 
 
 def _check_track(clips: Sequence[Clip], path: str) -> None:
-    """Clips in order, never overlapping at their longest, ending by 60 s at the latest.
+    """Clips in order and not overlapping, ending by 60 s at the latest.
 
-    A drawn duration shifts every later clip on the track by its excess over the minimum,
-    so the latest possible end includes those shifts.
+    A drawn duration shifts every later clip on the track by its excess over the minimum
+    (clips keep their order and gaps), so overlaps are checked at the minimum and the
+    latest possible end includes those shifts.
     """
     previous_end = 0.0
     shift = 0.0
@@ -360,8 +361,7 @@ def _check_track(clips: Sequence[Clip], path: str) -> None:
         if index and clip.start < previous_end:
             raise MoodError(
                 f"{clip_path}.start",
-                f"overlaps the previous clip at its longest; start at {_plain(previous_end)} "
-                "or later",
+                f"overlaps the previous clip; start at {_plain(previous_end)} or later",
             )
         latest_end = clip.start + shift + highest(clip.duration)
         if latest_end > MAX_MOOD_MS:
@@ -369,7 +369,7 @@ def _check_track(clips: Sequence[Clip], path: str) -> None:
                 f"{clip_path}.duration",
                 f"can end at {_plain(latest_end)} ms; a mood ends by {MAX_MOOD_MS} ms",
             )
-        previous_end = clip.start + highest(clip.duration)
+        previous_end = clip.start + lowest(clip.duration)
         shift += highest(clip.duration) - lowest(clip.duration)
 
 
@@ -386,7 +386,7 @@ def _check_repeats(variant: Variant, path: str) -> None:
         previous_end = section.end
         for key, boundary in (("from", section.start), ("to", section.end)):
             for clip in clips:
-                if clip.start < boundary < clip.start + highest(clip.duration):
+                if clip.start < boundary < clip.start + lowest(clip.duration):
                     raise MoodError(
                         f"{section_path}.{key}",
                         f"cuts through a clip at {clip.start} ms; move it to a clip edge",

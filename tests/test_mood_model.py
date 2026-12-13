@@ -192,13 +192,33 @@ class ValidationTests(RejectsMixin):
         variant(data)["motion"] = [{"start": 59_900, "duration": 200, "type": "turn", "turn": 10}]
         self.assertRejected(data, "variants[0].motion[0].duration")
 
-    def test_rejects_overlap_at_max_duration(self) -> None:
+    def test_rejects_overlap_at_min_duration(self) -> None:
         data = valid_mood()
         variant(data)["motion"] = [
             {"start": 0, "duration": {"min": 100, "max": 400}, "type": "roll", "speed": 0.5},
-            {"start": 300, "duration": 100, "type": "turn", "turn": 90},
+            {"start": 50, "duration": 100, "type": "turn", "turn": 90},
         ]
         self.assertRejected(data, "variants[0].motion[1].start")
+
+    def test_later_clip_may_start_at_previous_minimum_end(self) -> None:
+        # A longer draw shifts the later clip (spec 7: clips keep their order and gaps).
+        data = valid_mood()
+        variant(data)["motion"] = [
+            {"start": 0, "duration": {"min": 100, "max": 400}, "type": "roll", "speed": 0.5},
+            {"start": 100, "duration": 100, "type": "turn", "turn": 90},
+        ]
+        self.assertEqual(model.parse_mood(data).variants[0].motion[1].start, 100)
+
+    def test_repeat_may_end_at_a_ranged_clip_minimum_end(self) -> None:
+        data = valid_mood()
+        variant(data)["main"] = []
+        variant(data)["aim"] = []
+        variant(data)["motion"] = [
+            {"start": 0, "duration": {"min": 130, "max": 170}, "type": "turn", "turn": 25},
+            {"start": 130, "duration": {"min": 130, "max": 170}, "type": "turn", "turn": -25},
+        ]
+        variant(data)["repeats"] = [{"from": 0, "to": 260, "count": 2, "mirror": True}]
+        self.assertEqual(len(model.parse_mood(data).variants[0].repeats), 1)
 
     def test_rejects_range_min_above_max(self) -> None:
         data = valid_mood()
