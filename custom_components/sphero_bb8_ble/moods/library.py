@@ -14,6 +14,9 @@ from typing import Any, Literal
 from .model import Mood, MoodError, mood_to_dict, parse_mood
 
 MAX_DRAFTS = 20
+SECTIONS = ("custom", "overrides", "drafts")
+# Stored data that couldn't be read is kept here, untouched, so the owner can repair it.
+UNREADABLE = "unreadable"
 
 Kind = Literal["builtin", "edited", "custom", "draft"]
 Author = Literal["agent", "user"]
@@ -34,17 +37,34 @@ class MoodLibrary:
         self._overrides: dict[str, Mood] = {}
         self._drafts: dict[str, tuple[Mood, Author, str]] = {}
         self._listeners: list[Listener] = []
+        # Entries skipped at load, kept as stored until a mood of the same name replaces them.
+        self._skipped: dict[str, dict[str, Any]] = {section: {} for section in SECTIONS}
+        self._unreadable: dict[str, Any] = {}
 
     # --- persistence --------------------------------------------------------
 
-    def load(self, data: Mapping[str, Any]) -> list[str]:
-        """Replace the stored moods with ``data``; returns a warning per skipped entry."""
+    def load(self, data: Any) -> list[str]:
+        """Replace the stored moods with ``data``; returns a warning per skipped entry.
+
+        Nothing stored is lost: skipped entries and unreadable sections are written back
+        unchanged by ``dump`` until the owner replaces them.
+        """
         warnings: list[str] = []
-        self._custom = self._section(data.get("custom", {}), "custom", warnings, builtin=False)
-        self._overrides = self._section(data.get("overrides", {}), "overrides", warnings,
-                                        builtin=True)
+        self._skipped = {section: {} for section in SECTIONS}
+        self._unreadable = {}
+        if not isinstance(data, Mapping):
+            warnings.append("Ignored the stored moods: they are not a JSON object")
+            self._unreadable = {"stored": data}
+            data = {}
+        kept = data.get(UNREADABLE)
+        if isinstance(kept, Mapping):
+            self._unreadable.update(kept)
+        self._custom = self._section(self._entries(data, "custom", warnings), "custom",
+                                     warnings, builtin=False)
+        self._overrides = self._section(self._entries(data, "overrides", warnings),
+                                        "overrides", warnings, builtin=True)
         self._drafts = {}
-        for name, entry in dict(data.get("drafts", {})).items():
+        for name, entry in self._entries(data, "drafts", warnings).items():
             try:
                 mood = self._named(name, entry["mood"])
                 author = entry["author"]
@@ -53,21 +73,34 @@ class MoodLibrary:
                 self._drafts[name] = (mood, author, str(entry["created"]))
             except (MoodError, KeyError, TypeError) as err:
                 warnings.append(f"Skipped draft '{name}': {err}")
+                self._skipped["drafts"][name] = entry
         return warnings
+
+    def _entries(
+        self, data: Mapping[str, Any], label: str, warnings: list[str]
+    ) -> Mapping[str, Any]:
+        entries = data.get(label, {})
+        if isinstance(entries, Mapping):
+            return entries
+        warnings.append(f"Skipped the stored {label}: they are not a JSON object")
+        self._unreadable[label] = entries
+        return {}
 
     def _section(
         self, entries: Mapping[str, Any], label: str, warnings: list[str], *, builtin: bool
     ) -> dict[str, Mood]:
         result: dict[str, Mood] = {}
-        for name, data in dict(entries).items():
+        for name, data in entries.items():
             try:
                 mood = self._named(name, data)
             except (MoodError, TypeError) as err:
                 warnings.append(f"Skipped {label} mood '{name}': {err}")
+                self._skipped[label][name] = data
                 continue
             if (name in self._builtin) != builtin:
                 expected = "a built-in" if builtin else "not a built-in"
                 warnings.append(f"Skipped {label} mood '{name}': its name must be {expected}")
+                self._skipped[label][name] = data
                 continue
             result[name] = mood
         return result
@@ -80,14 +113,24 @@ class MoodLibrary:
         return mood
 
     def dump(self) -> dict[str, Any]:
-        return {
-            "custom": {name: mood_to_dict(mood) for name, mood in self._custom.items()},
-            "overrides": {name: mood_to_dict(mood) for name, mood in self._overrides.items()},
+        result: dict[str, Any] = {
+            "custom": {**self._skipped["custom"],
+                       **{name: mood_to_dict(mood) for name, mood in self._custom.items()}},
+            "overrides": {
+                **self._skipped["overrides"],
+                **{name: mood_to_dict(mood) for name, mood in self._overrides.items()},
+            },
             "drafts": {
-                name: {"mood": mood_to_dict(mood), "author": author, "created": created}
-                for name, (mood, author, created) in self._drafts.items()
+                **self._skipped["drafts"],
+                **{
+                    name: {"mood": mood_to_dict(mood), "author": author, "created": created}
+                    for name, (mood, author, created) in self._drafts.items()
+                },
             },
         }
+        if self._unreadable:
+            result[UNREADABLE] = dict(self._unreadable)
+        return result
 
     # --- reading ------------------------------------------------------------
 
@@ -134,9 +177,11 @@ class MoodLibrary:
         """Save a live mood (owner only): an edit for a built-in's name, else custom."""
         if mood.name in self._builtin:
             self._overrides[mood.name] = mood
+            self._skipped["overrides"].pop(mood.name, None)
             change: Change = "override"
         else:
             self._custom[mood.name] = mood
+            self._skipped["custom"].pop(mood.name, None)
             change = "custom"
         self._changed(mood.name, change)
         return change
@@ -148,6 +193,7 @@ class MoodLibrary:
                 "drafts", f"at most {MAX_DRAFTS} drafts; approve or discard one first"
             )
         self._drafts[mood.name] = (mood, author, self._now())
+        self._skipped["drafts"].pop(mood.name, None)
         self._changed(mood.name, "draft")
 
     def approve(self, name: str) -> Change:

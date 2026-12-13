@@ -128,6 +128,31 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(self.library.drafts(), [])
         self.assertEqual(len(warnings), 5)
 
+    def test_regression_load_survives_malformed_sections(self) -> None:
+        for data in ({"custom": None}, {"drafts": ["x"]}, {"custom": ["a"]}, ["list"],
+                     {"overrides": 3}, {"drafts": {"x": "not a draft"}}):
+            with self.subTest(data=data):
+                library = library_module.MoodLibrary(builtin.BUILTIN)
+                warnings = library.load(data)
+                self.assertTrue(warnings)
+                self.assertEqual(library.get("happy"), builtin.BUILTIN["happy"])
+
+    def test_regression_skipped_entries_survive_the_next_save(self) -> None:
+        broken = {"schema": 1, "name": "broken", "description": "typo", "variants": "oops"}
+        bad_draft = {"mood": {"name": "x"}, "author": "agent", "created": "t"}
+        self.library.load({"custom": {"broken": broken}, "drafts": {"x": bad_draft},
+                           "overrides": ["unreadable"]})
+        self.library.save(mood("wave"))
+        dumped = self.library.dump()
+        self.assertEqual(dumped["custom"]["broken"], broken)
+        self.assertEqual(dumped["drafts"]["x"], bad_draft)
+        self.assertEqual(dumped["unreadable"], {"overrides": ["unreadable"]})
+        self.assertIn("wave", dumped["custom"])
+        # Saving a real mood under a skipped name replaces the broken copy.
+        self.library.save(mood("broken"))
+        self.assertEqual(self.library.dump()["custom"]["broken"],
+                         model.mood_to_dict(mood("broken")))
+
     def test_dump_load_round_trip(self) -> None:
         self.library.save(mood("wave"))
         self.library.save(mood("happy", "blue"))
