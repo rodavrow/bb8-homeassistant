@@ -164,6 +164,10 @@ class MotionControllerTests(unittest.IsolatedAsyncioTestCase):
         self.motion.reset_session()
         self.assertEqual(self.motion.heading, 0)
 
+    async def test_stop_jumps_the_send_queue(self) -> None:
+        await self.motion.stop()
+        self.assertEqual(self.transport.urgent, [protocol.stop()])
+
     async def test_stop_always_sent_even_in_lights_only(self) -> None:
         self.transport.power_fresh = False
         await self.motion.stop()

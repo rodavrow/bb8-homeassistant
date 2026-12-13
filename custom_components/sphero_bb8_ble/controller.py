@@ -244,5 +244,10 @@ class BB8Controller:
     async def async_shutdown(self) -> None:
         for unsubscribe in self._unsubscribe:
             unsubscribe()
+        self.set_listener(None)  # nothing reaches HA after unload
         await self.engine.cancel(restore=False)
+        tasks = list(self._tasks)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
         await self.api.async_shutdown()

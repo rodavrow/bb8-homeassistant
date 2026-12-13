@@ -137,7 +137,12 @@ class MotionTransport(Protocol):
     power_fresh: bool
 
     async def send(
-        self, command: Command, *, want_reply: bool = False, connect: bool = True
+        self,
+        command: Command,
+        *,
+        want_reply: bool = False,
+        connect: bool = True,
+        urgent: bool = False,
     ) -> object: ...
 
 
@@ -158,10 +163,10 @@ class MotionController:
     def set_mode(self, mode: MovementMode) -> None:
         self.selected_mode = mode
 
-    async def _send(self, command: Command) -> None:
+    async def _send(self, command: Command, *, urgent: bool = False) -> None:
         # Motion never opens a session: callers connect first. After a drop these sends
         # are dropped, so a cancelled behaviour's final stop can't wake BB-8 again.
-        await self._transport.send(command, connect=False)
+        await self._transport.send(command, connect=False, urgent=urgent)
 
     @property
     def effective_mode(self) -> MovementMode:
@@ -257,4 +262,4 @@ class MotionController:
 
     async def stop(self) -> None:
         """Always allowed, in every mode; keeps BB-8 facing its current heading."""
-        await self._send(protocol.stop(self.heading))
+        await self._send(protocol.stop(self.heading), urgent=True)

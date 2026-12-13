@@ -12,7 +12,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from collections.abc import Awaitable, Callable, Coroutine
+from collections import deque
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from datetime import datetime, timezone
 from time import monotonic
 from typing import Any
@@ -33,8 +34,10 @@ from .const import (
     LINGER_DEFAULT_S,
     LINGER_MAX_S,
     LINGER_MIN_S,
+    NOTIFY_SETTLE_S,
     PACKET_SPACING_S,
     POWER_POLL_S,
+    REPLY_TTL_S,
     STAY_AWAKE_RETRY_S,
 )
 from .protocol import (
@@ -49,6 +52,53 @@ from .protocol import (
 _LOGGER = logging.getLogger(__name__)
 
 ReplyHandler = Callable[[SyncReply], None]
+
+
+class PriorityLock:
+    """A lock whose urgent waiters (Stop) are served before queued normal ones."""
+
+    def __init__(self) -> None:
+        self._held = False
+        self._urgent: deque[asyncio.Future[None]] = deque()
+        self._normal: deque[asyncio.Future[None]] = deque()
+
+    def locked(self) -> bool:
+        return self._held
+
+    async def acquire(self, urgent: bool = False) -> None:
+        if not self._held and not self._urgent and not self._normal:
+            self._held = True
+            return
+        queue = self._urgent if urgent else self._normal
+        waiter: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        queue.append(waiter)
+        try:
+            await waiter
+        except asyncio.CancelledError:
+            if waiter.done() and not waiter.cancelled():
+                self.release()  # ownership was handed over just as we were cancelled
+            else:
+                with contextlib.suppress(ValueError):
+                    queue.remove(waiter)
+            raise
+
+    def release(self) -> None:
+        """Hand the lock to the next waiter (urgent first), or free it."""
+        for queue in (self._urgent, self._normal):
+            while queue:
+                waiter = queue.popleft()
+                if not waiter.done():
+                    waiter.set_result(None)  # stays held: ownership moves to the waiter
+                    return
+        self._held = False
+
+    @contextlib.asynccontextmanager
+    async def hold(self, *, urgent: bool = False) -> AsyncIterator[None]:
+        await self.acquire(urgent)
+        try:
+            yield
+        finally:
+            self.release()
 
 
 class BB8Error(Exception):
@@ -82,11 +132,11 @@ class BB8Api:
         self._clock = clock
         self._sleep = sleep
         self._run_housekeeping = run_housekeeping
-        self._lock = asyncio.Lock()
+        self._lock = PriorityLock()
         self._client: BleakClient | None = None
         self._reassembler = protocol.Reassembler()
         self._seq = 0
-        self._pending: dict[int, ReplyHandler] = {}
+        self._pending: dict[int, tuple[ReplyHandler, float]] = {}  # seq -> handler, expiry
         self._stopped = False
         self._connecting = False
         self._intentional_disconnect = False
@@ -296,6 +346,7 @@ class BB8Api:
             self._on_notify(client, bytes(data))
 
         await client.start_notify(protocol.CHAR_RESPONSES, received)
+        await self._sleep(NOTIFY_SETTLE_S)
         for uuid, value in (
             (protocol.CHAR_ANTI_DOS, protocol.ANTI_DOS_UNLOCK),
             (protocol.CHAR_TX_POWER, protocol.TX_POWER_VALUE),
@@ -345,7 +396,7 @@ class BB8Api:
             self._after_disconnect()
 
     async def async_disconnect(self) -> None:
-        async with self._lock:
+        async with self._lock.hold():
             await self._disconnect_locked()
 
     async def async_shutdown(self) -> None:
@@ -357,6 +408,10 @@ class BB8Api:
             self._housekeeping.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await self._housekeeping
+        background = list(self._background)
+        for task in background:
+            task.cancel()
+        await asyncio.gather(*background, return_exceptions=True)
         await self.async_disconnect()
 
     # --- sending -----------------------------------------------------------
@@ -369,8 +424,10 @@ class BB8Api:
         if wait > 0:
             await self._sleep(wait)
         self._seq = protocol.next_seq(self._seq)
+        now = self._clock()
+        self._pending = {seq: entry for seq, entry in self._pending.items() if entry[1] > now}
         if on_reply is not None:
-            self._pending[self._seq] = on_reply
+            self._pending[self._seq] = (on_reply, now + REPLY_TTL_S)
         packet = protocol.encode(command, self._seq)
         async with asyncio.timeout(GATT_TIMEOUT_S):
             await client.write_gatt_char(protocol.CHAR_COMMANDS, packet,
@@ -385,8 +442,9 @@ class BB8Api:
         *,
         activity: bool,
         connect: bool,
+        urgent: bool = False,
     ) -> None:
-        async with self._lock:
+        async with self._lock.hold(urgent=urgent):
             try:
                 if connect:
                     if await self._ensure_connected_locked():
@@ -414,10 +472,12 @@ class BB8Api:
         want_reply: bool = False,
         timeout: float = 2.0,
         connect: bool = True,
+        urgent: bool = False,
     ) -> SyncReply | None:
-        """Send a command. ``connect=False`` drops it silently when not connected."""
+        """Send a command. ``connect=False`` drops it silently when not connected;
+        ``urgent`` puts it ahead of commands already waiting to be sent."""
         if not want_reply:
-            await self._send(command, None, activity=True, connect=connect)
+            await self._send(command, None, activity=True, connect=connect, urgent=urgent)
             return None
         future: asyncio.Future[SyncReply] = asyncio.get_running_loop().create_future()
 
@@ -444,7 +504,7 @@ class BB8Api:
         """
         self.stay_awake = False
         self._next_retry = None
-        async with self._lock:
+        async with self._lock.hold():
             client = self._client
             if client is not None and client.is_connected:
                 try:
@@ -480,9 +540,9 @@ class BB8Api:
             return
         for message in self._reassembler.feed(data):
             if isinstance(message, SyncReply):
-                handler = self._pending.pop(message.seq, None)
-                if handler is not None:
-                    handler(message)
+                entry = self._pending.pop(message.seq, None)
+                if entry is not None and entry[1] > self._clock():
+                    entry[0](message)
             else:
                 self._handle_async(message)
 

@@ -105,6 +105,8 @@ class ApiHarness(unittest.IsolatedAsyncioTestCase):
             if self.connect_error is not None:
                 raise self.connect_error
             client = FakeClient()
+            if not getattr(self, "client_replies_version", True):
+                client.replies[0x02] = None
             client.on_disconnect = kwargs["disconnected_callback"]
             self.clients.append(client)
             return client
@@ -134,6 +136,50 @@ class HandshakeTests(ApiHarness):
             ],
         )
         self.assertIn(0.5, self.clock.sleeps)
+
+    async def test_handshake_waits_200ms_after_subscribing(self) -> None:
+        await self.api.async_connect()
+        self.assertEqual(self.clock.sleeps[0], 0.2)
+
+    async def test_unanswered_reply_handlers_expire(self) -> None:
+        self.client_replies_version = False
+        await self.api.async_connect()
+        self.assertEqual(len(self.api._pending), 1)
+        self.clock.advance(10)
+        await self.api.send(protocol.set_back_led(1))
+        self.assertEqual(self.api._pending, {})
+
+    async def test_shutdown_cancels_background_work(self) -> None:
+        task = self.api._spawn(asyncio.Event().wait(), "test work")
+        await self.api.async_shutdown()
+        self.assertTrue(task.cancelled())
+
+    async def test_urgent_waiter_goes_ahead_of_queued_commands(self) -> None:
+        lock = self.api_module.PriorityLock()
+        order: list[str] = []
+        await lock.acquire()
+
+        async def take(name: str, urgent: bool) -> None:
+            async with lock.hold(urgent=urgent):
+                order.append(name)
+
+        normal = asyncio.create_task(take("normal", False))
+        await asyncio.sleep(0)
+        urgent = asyncio.create_task(take("urgent", True))
+        await asyncio.sleep(0)
+        lock.release()
+        await asyncio.gather(normal, urgent)
+        self.assertEqual((order, lock.locked()), (["urgent", "normal"], False))
+
+    async def test_cancelled_waiter_does_not_keep_the_lock(self) -> None:
+        lock = self.api_module.PriorityLock()
+        await lock.acquire()
+        waiter = asyncio.create_task(lock.acquire())
+        await asyncio.sleep(0)
+        waiter.cancel()
+        await asyncio.gather(waiter, return_exceptions=True)
+        lock.release()
+        self.assertFalse(lock.locked())
 
     async def test_after_handshake_requests_power_notify_collision_version_power(self) -> None:
         await self.api.async_connect()
