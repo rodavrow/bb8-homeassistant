@@ -1,0 +1,481 @@
+[
+  {"schema": 1, "name": "happy", "description": "Content and cheerful, pleased with how things are going.", "tags": ["emotion", "positive"], "floor_only": false, "variants": [
+    {
+      "motion": [
+        {"start": 180, "duration": {"min": 130, "max": 170}, "type": "turn", "turn": 25},
+        {"start": 310, "duration": {"min": 130, "max": 170}, "type": "turn", "turn": -25},
+        {"start": 440, "duration": 300, "type": "roll", "turn": 0, "speed": 0.5},
+        {"start": 740, "duration": 300, "type": "roll", "turn": 0, "speed": 0.5, "reverse": true},
+        {"start": 1040, "duration": 250, "type": "turn", "turn": 0}
+      ],
+      "main": [
+        {"start": 0, "duration": 180, "type": "color", "color": "warm_yellow", "transition": "fade"}
+      ],
+      "aim": [
+        {"start": 180, "duration": 0, "type": "level", "brightness": 255}
+      ],
+      "mirror": false,
+      "repeats": [{"from": 180, "to": 440, "count": 2, "mirror": true}]
+    }
+  ]},
+  {"schema": 1, "name": "excited", "description": "Thrilled and bursting with energy, can't sit still.", "tags": ["emotion", "positive"], "floor_only": false, "variants": [
+    {
+      "motion": [
+        {"start": 0, "duration": 110, "type": "turn", "turn": 35},
+        {"start": 110, "duration": 110, "type": "turn", "turn": -35},
+        {"start": 220, "duration": 350, "type": "roll", "turn": 0, "speed": 0.8},
+        {"start": 570, "duration": 350, "type": "roll", "turn": 0, "speed": 0.8, "reverse": true},
+        {"start": 920, "duration": 250, "type": "turn", "turn": 0}
+      ],
+      "main": [
+        {"start": 0, "duration": 0, "type": "color", "color": "orange"},
+        {"start": 110, "duration": 0, "type": "color", "color": "yellow"},
+        {"start": 1170, "duration": 0, "type": "color", "color": "orange"},
+        {"start": 1250, "duration": 0, "type": "color", "color": "yellow"},
+        {"start": 1330, "duration": 0, "type": "color", "color": "orange"}
+      ],
+      "aim": [],
+      "mirror": false,
+      "repeats": [{"from": 0, "to": 220, "count": 3, "mirror": true}, {"from": 1170, "to": 1330, "count": 2, "mirror": false}]
+    }
+  ]},
+  {"schema": 1, "name": "curious", "description": "Interested and wants a closer look at something.", "tags": ["emotion", "neutral"], "floor_only": false, "variants": [
+    {
+      "motion": [
+        {"start": 360, "duration": {"min": 1000, "max": 1300}, "type": "turn", "turn": 50},
+        {"start": 1360, "duration": 250, "type": "roll", "turn": 50, "speed": 0.3},
+        {"start": 1610, "duration": 250, "type": "roll", "turn": 50, "speed": 0.3, "reverse": true},
+        {"start": 1860, "duration": {"min": 600, "max": 800}, "type": "turn", "turn": 50},
+        {"start": 2460, "duration": 500, "type": "turn", "turn": 0}
+      ],
+      "main": [
+        {"start": 0, "duration": 360, "type": "color", "color": "cyan", "transition": "fade"}
+      ],
+      "aim": [],
+      "mirror": true,
+      "repeats": []
+    }
+  ]},
+  {"schema": 1, "name": "confused", "description": "Puzzled and doesn't understand what just happened.", "tags": ["emotion", "neutral"], "floor_only": false, "variants": [
+    {
+      "motion": [
+        {"start": 300, "duration": {"min": 600, "max": 900}, "type": "turn", "turn": -20},
+        {"start": 900, "duration": {"min": 600, "max": 900}, "type": "turn", "turn": 20},
+        {"start": 1500, "duration": 700, "type": "turn", "turn": 120},
+        {"start": 2500, "duration": 500, "type": "turn", "turn": 0}
+      ],
+      "main": [
+        {"start": 0, "duration": 300, "type": "color", "color": "purple", "transition": "fade"}
+      ],
+      "aim": [],
+      "mirror": true,
+      "repeats": []
+    }
+  ]},
+  {"schema": 1, "name": "thinking", "description": "Processing and considering something carefully.", "tags": ["emotion", "neutral"], "floor_only": false, "variants": [
+    {
+      "motion": [
+        {"start": 360, "duration": 200, "type": "turn", "turn": 10},
+        {"start": 920, "duration": 200, "type": "turn", "turn": -10}
+      ],
+      "main": [
+        {"start": 0, "duration": 360, "type": "color", "color": "blue", "transition": "fade"},
+        {"start": 560, "duration": 360, "type": "color", "color": "dim_blue", "transition": "fade"},
+        {"start": 1120, "duration": 0, "type": "color", "color": "blue"}
+      ],
+      "aim": [],
+      "mirror": false,
+      "repeats": [{"from": 0, "to": 1120, "count": 3, "mirror": true}]
+    }
+  ]},
+  {"schema": 1, "name": "agree", "description": "Yes, nodding along in agreement.", "tags": ["emotion", "response"], "floor_only": false, "variants": [
+    {
+      "motion": [
+        {"start": 0, "duration": 180, "type": "roll", "turn": 0, "speed": 0.4},
+        {"start": 180, "duration": 180, "type": "roll", "turn": 0, "speed": 0.4, "reverse": true},
+        {"start": 360, "duration": 250, "type": "turn", "turn": 0}
+      ],
+      "main": [
+        {"start": 0, "duration": 0, "type": "color", "color": "green"}
+      ],
+      "aim": [
+        {"start": 0, "duration": 0, "type": "level", "brightness": 255}
+      ],
+      "mirror": false,
+      "repeats": [{"from": 0, "to": 610, "count": 2, "mirror": false}]
+    }
+  ]},
+  {"schema": 1, "name": "disagree", "description": "No, shaking its head in disagreement.", "tags": ["emotion", "response"], "floor_only": false, "variants": [
+    {
+      "motion": [
+        {"start": 0, "duration": 150, "type": "turn", "turn": 30},
+        {"start": 150, "duration": 150, "type": "turn", "turn": -30},
+        {"start": 300, "duration": 150, "type": "turn", "turn": 0}
+      ],
+      "main": [
+        {"start": 0, "duration": 0, "type": "color", "color": "red_orange"}
+      ],
+      "aim": [
+        {"start": 0, "duration": 0, "type": "level", "brightness": 255},
+        {"start": 150, "duration": 0, "type": "level", "brightness": 40},
+        {"start": 300, "duration": 0, "type": "level", "brightness": 255}
+      ],
+      "mirror": false,
+      "repeats": [{"from": 0, "to": 300, "count": 3, "mirror": true}]
+    }
+  ]},
+  {"schema": 1, "name": "sad", "description": "Disappointed and feeling down.", "tags": ["emotion", "negative"], "floor_only": false, "variants": [
+    {
+      "motion": [
+        {"start": 1500, "duration": {"min": 2400, "max": 2900}, "type": "turn", "turn": 150}
+      ],
+      "main": [
+        {"start": 0, "duration": 300, "type": "color", "color": "blue", "transition": "fade"},
+        {"start": 300, "duration": 1200, "type": "color", "color": "dim_blue", "transition": "fade"}
+      ],
+      "aim": [
+        {"start": 1500, "duration": 0, "type": "level", "brightness": 0}
+      ],
+      "mirror": true,
+      "repeats": []
+    }
+  ]},
+  {"schema": 1, "name": "scared", "description": "Frightened and backing away from something.", "tags": ["emotion", "negative"], "floor_only": false, "variants": [
+    {
+      "motion": [
+        {"start": 120, "duration": 350, "type": "roll", "turn": 0, "speed": 0.7, "reverse": true},
+        {"start": 470, "duration": 70, "type": "turn", "turn": 170},
+        {"start": 540, "duration": 70, "type": "turn", "turn": 190},
+        {"start": 610, "duration": {"min": 300, "max": 500}, "type": "turn", "turn": 190},
+        {"start": 910, "duration": 600, "type": "roll", "turn": 0, "speed": 0.4}
+      ],
+      "main": [
+        {"start": 0, "duration": 0, "type": "color", "color": "white"},
+        {"start": 60, "duration": 0, "type": "color", "color": "off"},
+        {"start": 120, "duration": 0, "type": "color", "color": "white"}
+      ],
+      "aim": [],
+      "mirror": false,
+      "repeats": [{"from": 0, "to": 120, "count": 3, "mirror": false}, {"from": 470, "to": 610, "count": 4, "mirror": false}]
+    }
+  ]},
+  {"schema": 1, "name": "angry", "description": "Annoyed and frustrated.", "tags": ["emotion", "negative"], "floor_only": false, "variants": [
+    {
+      "motion": [
+        {"start": 300, "duration": 90, "type": "turn", "turn": 40},
+        {"start": 390, "duration": 90, "type": "turn", "turn": -40},
+        {"start": 480, "duration": 200, "type": "roll", "turn": 0, "speed": 0.9},
+        {"start": 680, "duration": 200, "type": "roll", "turn": 0, "speed": 0.9, "reverse": true},
+        {"start": 880, "duration": 250, "type": "turn", "turn": 0}
+      ],
+      "main": [
+        {"start": 0, "duration": 0, "type": "color", "color": "red"},
+        {"start": 150, "duration": 0, "type": "color", "color": [90, 0, 0]},
+        {"start": 1130, "duration": 0, "type": "color", "color": "red"}
+      ],
+      "aim": [],
+      "mirror": false,
+      "repeats": [{"from": 0, "to": 300, "count": 2, "mirror": false}, {"from": 300, "to": 480, "count": 3, "mirror": true}]
+    }
+  ]},
+  {"schema": 1, "name": "shy", "description": "Embarrassed and bashful.", "tags": ["emotion", "neutral"], "floor_only": false, "variants": [
+    {
+      "motion": [
+        {"start": 480, "duration": {"min": 1400, "max": 1700}, "type": "turn", "turn": 120},
+        {"start": 1880, "duration": 400, "type": "turn", "turn": 40},
+        {"start": 2780, "duration": {"min": 900, "max": 1200}, "type": "turn", "turn": 120},
+        {"start": 3680, "duration": 800, "type": "turn", "turn": 0}
+      ],
+      "main": [
+        {"start": 0, "duration": 480, "type": "color", "color": "pink", "transition": "fade"}
+      ],
+      "aim": [],
+      "mirror": true,
+      "repeats": []
+    }
+  ]},
+  {"schema": 1, "name": "proud", "description": "Pleased with itself after doing something well.", "tags": ["emotion", "positive"], "floor_only": false, "variants": [
+    {
+      "motion": [
+        {"start": 360, "duration": 500, "type": "turn", "turn": 91},
+        {"start": 860, "duration": 500, "type": "turn", "turn": 180},
+        {"start": 1360, "duration": 500, "type": "turn", "turn": 270},
+        {"start": 1860, "duration": 1500, "type": "turn", "turn": 0}
+      ],
+      "main": [
+        {"start": 0, "duration": 360, "type": "color", "color": "gold", "transition": "fade"}
+      ],
+      "aim": [
+        {"start": 360, "duration": 0, "type": "level", "brightness": 255}
+      ],
+      "mirror": false,
+      "repeats": []
+    }
+  ]},
+  {"schema": 1, "name": "love", "description": "Full of affection and fondness.", "tags": ["emotion", "positive"], "floor_only": false, "variants": [
+    {
+      "motion": [
+        {"start": 1080, "duration": 400, "type": "turn", "turn": 15},
+        {"start": 1480, "duration": 400, "type": "turn", "turn": -15}
+      ],
+      "main": [
+        {"start": 0, "duration": 120, "type": "color", "color": "pink_red", "transition": "fade"},
+        {"start": 240, "duration": 120, "type": "color", "color": [60, 0, 20], "transition": "fade"},
+        {"start": 460, "duration": 120, "type": "color", "color": "pink_red", "transition": "fade"}
+      ],
+      "aim": [],
+      "mirror": false,
+      "repeats": [{"from": 0, "to": 1080, "count": 2, "mirror": false}, {"from": 1080, "to": 1880, "count": 2, "mirror": true}]
+    }
+  ]},
+  {"schema": 1, "name": "surprised", "description": "Startled, as if saying whoa!", "tags": ["emotion", "neutral"], "floor_only": false, "variants": [
+    {
+      "motion": [
+        {"start": 0, "duration": 250, "type": "roll", "turn": 0, "speed": 0.8, "reverse": true},
+        {"start": 250, "duration": {"min": 600, "max": 900}, "type": "turn", "turn": 180},
+        {"start": 850, "duration": 500, "type": "roll", "turn": 0, "speed": 0.4}
+      ],
+      "main": [
+        {"start": 0, "duration": 0, "type": "color", "color": "white"},
+        {"start": 250, "duration": {"min": 600, "max": 900}, "type": "color", "color": "white"},
+        {"start": 1350, "duration": 360, "type": "color", "color": "blue", "transition": "fade"}
+      ],
+      "aim": [],
+      "mirror": false,
+      "repeats": []
+    }
+  ]},
+  {"schema": 1, "name": "sleepy", "description": "Tired and winding down for a rest.", "tags": ["emotion", "neutral"], "floor_only": false, "variants": [
+    {
+      "motion": [
+        {"start": 2100, "duration": 700, "type": "turn", "turn": 10},
+        {"start": 2800, "duration": 700, "type": "turn", "turn": -10}
+      ],
+      "main": [
+        {"start": 0, "duration": 600, "type": "color", "color": "blue", "transition": "fade"},
+        {"start": 600, "duration": 1500, "type": "color", "color": "dim_blue", "transition": "fade"}
+      ],
+      "aim": [
+        {"start": 3500, "duration": 0, "type": "level", "brightness": 120},
+        {"start": 3800, "duration": 0, "type": "level", "brightness": 40},
+        {"start": 4100, "duration": 800, "type": "level", "brightness": 0}
+      ],
+      "mirror": false,
+      "repeats": [{"from": 2100, "to": 3500, "count": 2, "mirror": true}]
+    }
+  ]},
+  {"schema": 1, "name": "greeting", "description": "Saying hello and welcoming someone.", "tags": ["emotion", "social"], "floor_only": false, "variants": [
+    {
+      "motion": [
+        {"start": 0, "duration": 400, "type": "roll", "turn": 0, "speed": 0.5},
+        {"start": 400, "duration": 150, "type": "turn", "turn": 30},
+        {"start": 550, "duration": 150, "type": "turn", "turn": -30},
+        {"start": 700, "duration": 400, "type": "roll", "turn": 0, "speed": 0.5, "reverse": true},
+        {"start": 1100, "duration": 300, "type": "turn", "turn": 0}
+      ],
+      "main": [
+        {"start": 0, "duration": 0, "type": "color", "color": "blue_white"}
+      ],
+      "aim": [
+        {"start": 0, "duration": 0, "type": "level", "brightness": 255}
+      ],
+      "mirror": false,
+      "repeats": [{"from": 400, "to": 700, "count": 2, "mirror": true}]
+    }
+  ]},
+  {"schema": 1, "name": "goodbye", "description": "Saying see you later as someone leaves.", "tags": ["emotion", "social"], "floor_only": false, "variants": [
+    {
+      "motion": [
+        {"start": 0, "duration": 200, "type": "turn", "turn": 20},
+        {"start": 200, "duration": 200, "type": "turn", "turn": -20},
+        {"start": 400, "duration": 1000, "type": "turn", "turn": 180}
+      ],
+      "main": [
+        {"start": 0, "duration": 0, "type": "color", "color": "blue"},
+        {"start": 1400, "duration": 1200, "type": "color", "color": "dim_blue", "transition": "fade"},
+        {"start": 2600, "duration": 780, "type": "color", "color": "off", "transition": "fade"}
+      ],
+      "aim": [],
+      "mirror": false,
+      "repeats": [{"from": 0, "to": 400, "count": 2, "mirror": true}]
+    }
+  ]},
+  {"schema": 1, "name": "alert", "description": "Attention, something needs noticing right now.", "tags": ["emotion", "attention"], "floor_only": false, "variants": [
+    {
+      "motion": [
+        {"start": 240, "duration": 250, "type": "turn", "turn": {"min": 60, "max": 90}},
+        {"start": 1190, "duration": 400, "type": "turn", "turn": 0}
+      ],
+      "main": [
+        {"start": 0, "duration": 0, "type": "color", "color": "amber"},
+        {"start": 120, "duration": 0, "type": "color", "color": "off"},
+        {"start": 490, "duration": 0, "type": "color", "color": "amber"}
+      ],
+      "aim": [],
+      "mirror": true,
+      "repeats": [{"from": 0, "to": 240, "count": 4, "mirror": false}]
+    }
+  ]},
+  {"schema": 1, "name": "celebrate", "description": "Party time, a big success to celebrate.", "tags": ["emotion", "positive"], "floor_only": false, "variants": [
+    {
+      "motion": [
+        {"start": 0, "duration": 250, "type": "turn", "turn": 91},
+        {"start": 250, "duration": 250, "type": "turn", "turn": 180},
+        {"start": 500, "duration": 250, "type": "turn", "turn": 270},
+        {"start": 750, "duration": 250, "type": "turn", "turn": 0},
+        {"start": 1000, "duration": 300, "type": "roll", "turn": 0, "speed": 0.6},
+        {"start": 1300, "duration": 300, "type": "roll", "turn": 0, "speed": 0.6, "reverse": true},
+        {"start": 1600, "duration": 250, "type": "turn", "turn": 0}
+      ],
+      "main": [
+        {"start": 0, "duration": 0, "type": "color", "color": "red"},
+        {"start": 250, "duration": 0, "type": "color", "color": "yellow"},
+        {"start": 500, "duration": 0, "type": "color", "color": "green"},
+        {"start": 750, "duration": 0, "type": "color", "color": "blue"},
+        {"start": 1850, "duration": 0, "type": "color", "color": "purple"}
+      ],
+      "aim": [],
+      "mirror": false,
+      "repeats": [{"from": 0, "to": 1000, "count": 2, "mirror": false}]
+    }
+  ]},
+  {"schema": 1, "name": "droid_wake", "description": "Waking up and booting into the day.", "tags": ["routine"], "floor_only": false, "variants": [
+    {
+      "motion": [
+        {"start": 1000, "duration": 450, "type": "roll", "turn": 0, "speed": 0.4},
+        {"start": 1450, "duration": 450, "type": "roll", "turn": 0, "speed": 0.4, "reverse": true},
+        {"start": 1900, "duration": 250, "type": "turn", "turn": 0},
+        {"start": 2150, "duration": 0, "type": "center_head"}
+      ],
+      "main": [
+        {"start": 0, "duration": 0, "type": "color", "color": [0, 0, 40]},
+        {"start": 500, "duration": 0, "type": "color", "color": [0, 0, 120]},
+        {"start": 2150, "duration": 0, "type": "color", "color": "blue"}
+      ],
+      "aim": [
+        {"start": 1000, "duration": 0, "type": "level", "brightness": 255}
+      ],
+      "mirror": false,
+      "repeats": []
+    }
+  ]},
+  {"schema": 1, "name": "shimmy", "description": "A playful little shimmy.", "tags": ["routine"], "floor_only": false, "variants": [
+    {
+      "motion": [
+        {"start": 0, "duration": 150, "type": "turn", "turn": 30},
+        {"start": 150, "duration": 150, "type": "turn", "turn": -30},
+        {"start": 300, "duration": 150, "type": "turn", "turn": 30},
+        {"start": 450, "duration": 150, "type": "turn", "turn": -30},
+        {"start": 600, "duration": 150, "type": "turn", "turn": 0}
+      ],
+      "main": [],
+      "aim": [
+        {"start": 0, "duration": 0, "type": "level", "brightness": 255},
+        {"start": 300, "duration": 0, "type": "level", "brightness": 40},
+        {"start": 600, "duration": 0, "type": "level", "brightness": 255}
+      ],
+      "mirror": false,
+      "repeats": [{"from": 0, "to": 600, "count": 3, "mirror": false}]
+    }
+  ]},
+  {"schema": 1, "name": "rainbow_dance", "description": "A colourful dance through the rainbow.", "tags": ["routine"], "floor_only": false, "variants": [
+    {
+      "motion": [
+        {"start": 2100, "duration": 300, "type": "turn", "turn": 91},
+        {"start": 2400, "duration": 300, "type": "turn", "turn": 180},
+        {"start": 2700, "duration": 300, "type": "turn", "turn": 270},
+        {"start": 3000, "duration": 300, "type": "turn", "turn": 0}
+      ],
+      "main": [
+        {"start": 0, "duration": 0, "type": "color", "color": "red"},
+        {"start": 700, "duration": 0, "type": "color", "color": "green"},
+        {"start": 1400, "duration": 0, "type": "color", "color": "blue"},
+        {"start": 3300, "duration": 0, "type": "color", "color": "white"}
+      ],
+      "aim": [],
+      "mirror": false,
+      "repeats": [{"from": 0, "to": 3300, "count": 3, "mirror": false}]
+    }
+  ]},
+  {"schema": 1, "name": "panic_spin", "description": "Full alarm, panicking about something urgent.", "tags": ["routine", "alarm"], "floor_only": true, "variants": [
+    {
+      "motion": [
+        {"start": 0, "duration": 100, "type": "turn", "turn": 91},
+        {"start": 100, "duration": 100, "type": "turn", "turn": 180},
+        {"start": 200, "duration": 100, "type": "turn", "turn": 270},
+        {"start": 300, "duration": 100, "type": "turn", "turn": 0}
+      ],
+      "main": [
+        {"start": 0, "duration": 0, "type": "color", "color": "red"},
+        {"start": 400, "duration": 0, "type": "color", "color": "off"},
+        {"start": 600, "duration": 0, "type": "color", "color": "white"}
+      ],
+      "aim": [],
+      "mirror": false,
+      "repeats": [{"from": 0, "to": 600, "count": 4, "mirror": false}]
+    }
+  ]},
+  {"schema": 1, "name": "figure_eight", "description": "Showing off by tracing a figure eight.", "tags": ["routine"], "floor_only": true, "variants": [
+    {
+      "motion": [
+        {"start": 0, "duration": 800, "type": "roll", "turn": 0, "speed": 0.5},
+        {"start": 800, "duration": 800, "type": "roll", "turn": 91, "speed": 0.5},
+        {"start": 1600, "duration": 800, "type": "roll", "turn": 180, "speed": 0.5},
+        {"start": 2400, "duration": 800, "type": "roll", "turn": 270, "speed": 0.5},
+        {"start": 3200, "duration": 800, "type": "roll", "turn": 0, "speed": 0.5},
+        {"start": 4000, "duration": 800, "type": "roll", "turn": 270, "speed": 0.5},
+        {"start": 4800, "duration": 800, "type": "roll", "turn": 180, "speed": 0.5},
+        {"start": 5600, "duration": 800, "type": "roll", "turn": 91, "speed": 0.5}
+      ],
+      "main": [],
+      "aim": [],
+      "mirror": false,
+      "repeats": [{"from": 0, "to": 6400, "count": 2, "mirror": false}]
+    }
+  ]},
+  {"schema": 1, "name": "patrol_circle", "description": "On patrol, checking the area.", "tags": ["routine"], "floor_only": true, "variants": [
+    {
+      "motion": [
+        {"start": 0, "duration": 1000, "type": "roll", "turn": 0, "speed": 0.55},
+        {"start": 1000, "duration": 1000, "type": "roll", "turn": 91, "speed": 0.55},
+        {"start": 2000, "duration": 1000, "type": "roll", "turn": 180, "speed": 0.55},
+        {"start": 3000, "duration": 1000, "type": "roll", "turn": 270, "speed": 0.55}
+      ],
+      "main": [
+        {"start": 0, "duration": 0, "type": "color", "color": "green"},
+        {"start": 4000, "duration": 0, "type": "color", "color": "blue"}
+      ],
+      "aim": [],
+      "mirror": false,
+      "repeats": []
+    }
+  ]},
+  {"schema": 1, "name": "droid_charge", "description": "Charging forward heroically, then back.", "tags": ["routine"], "floor_only": true, "variants": [
+    {
+      "motion": [
+        {"start": 0, "duration": 1200, "type": "roll", "turn": 0, "speed": 1},
+        {"start": 1500, "duration": 1200, "type": "roll", "turn": 0, "speed": 1, "reverse": true},
+        {"start": 2700, "duration": 300, "type": "turn", "turn": 0}
+      ],
+      "main": [
+        {"start": 0, "duration": 0, "type": "color", "color": "blue"},
+        {"start": 1500, "duration": 0, "type": "color", "color": "orange"},
+        {"start": 2700, "duration": 0, "type": "color", "color": "blue"}
+      ],
+      "aim": [],
+      "mirror": false,
+      "repeats": []
+    }
+  ]},
+  {"schema": 1, "name": "motor_wiggle", "description": "A quick wiggle on the spot.", "tags": ["routine"], "floor_only": true, "variants": [
+    {
+      "motion": [
+        {"start": 0, "duration": 600, "type": "wiggle", "power": 0.8}
+      ],
+      "main": [],
+      "aim": [],
+      "mirror": false,
+      "repeats": []
+    }
+  ]}
+]
