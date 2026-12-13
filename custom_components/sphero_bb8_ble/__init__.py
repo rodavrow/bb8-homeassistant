@@ -8,8 +8,9 @@ from typing import Any
 import voluptuous as vol
 from homeassistant.components import bluetooth as ha_bluetooth
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_ADDRESS, CONF_NAME, Platform
+from homeassistant.const import CONF_ADDRESS, CONF_NAME, EVENT_HOMEASSISTANT_STOP, Platform
 from homeassistant.core import (
+    Event,
     HomeAssistant,
     ServiceCall,
     ServiceResponse,
@@ -213,6 +214,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         ha_bluetooth.async_track_unavailable(hass, gone, api.address, connectable=False)
     )
     entry.async_on_unload(entry.add_update_listener(_async_reload))
+
+    async def sleep_on_stop(_event: Event) -> None:
+        # HA stopping does not unload entries; send BB-8 to sleep rather than leave it awake.
+        try:
+            await controller.sleep()
+        except BB8Error as err:
+            _LOGGER.debug("Could not put %s to sleep on shutdown: %s", api.name, err)
+
+    entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, sleep_on_stop))
 
     entry.runtime_data = RuntimeData(api=api, controller=controller, coordinator=coordinator)
     coordinator.async_push()
