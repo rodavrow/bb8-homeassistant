@@ -24,7 +24,7 @@ Home Assistant 2026.3 or later is required.
 
 1. Go to **Settings > Marketplace**, open the **⋮** menu and choose **Custom
    repositories**.
-2. Add `https://github.com/rodavrow/sphero_bb8_ble` with type **Integration**.
+2. Add `https://github.com/rodavrow/bb8-homeassistant` with type **Integration**.
 3. Find **Sphero BB-8 BLE** and select **Download**.
 4. Restart Home Assistant.
 

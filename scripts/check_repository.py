@@ -14,6 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DOMAIN = "sphero_bb8_ble"
 OWNER = "rodavrow"
+REPO = "bb8-homeassistant"
 
 
 def check(condition: bool, message: str) -> None:
@@ -36,7 +37,7 @@ def main() -> None:
         "Manifest order must be domain, name, then alphabetical",
     )
     for key in ("documentation", "issue_tracker"):
-        check(f"github.com/{OWNER}/{DOMAIN}" in manifest[key], f"{key} must point at the repo")
+        check(f"github.com/{OWNER}/{REPO}" in manifest[key], f"{key} must point at the repo")
     check(
         re.fullmatch(r"\d+\.\d+\.\d+(-dev\.\d+)?", manifest["version"]) is not None,
         "Version must be X.Y.Z or X.Y.Z-dev.N",
