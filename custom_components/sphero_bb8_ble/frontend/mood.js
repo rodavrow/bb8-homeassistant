@@ -1,0 +1,187 @@
+// Mood data helpers shared by the panel's modules. Moods are plain schema-1 JSON
+// (see moods/model.py); the server validates everything, these only keep edits tidy.
+
+export const MAX_MOOD_MS = 60000;
+export const MAX_VARIANTS = 5;
+export const SNAP_MS = 50;
+
+// Must match MOOD_COLOURS in moods/model.py (a unit test compares them).
+export const MOOD_COLOURS = {
+  off: [0, 0, 0],
+  white: [255, 255, 255],
+  red: [255, 0, 0],
+  red_orange: [255, 69, 0],
+  orange: [255, 120, 0],
+  amber: [255, 170, 0],
+  gold: [255, 190, 40],
+  yellow: [255, 230, 0],
+  warm_yellow: [255, 200, 60],
+  green: [0, 255, 0],
+  cyan: [0, 220, 255],
+  blue: [0, 0, 255],
+  blue_white: [150, 180, 255],
+  dim_blue: [0, 0, 60],
+  purple: [140, 0, 255],
+  pink: [255, 80, 160],
+  pink_red: [255, 30, 80],
+};
+
+export const TRACKS = [
+  { key: "motion", label: "Motion" },
+  { key: "main", label: "Main light" },
+  { key: "aim", label: "Aim light" },
+];
+
+export const MOTION_KINDS = ["roll", "turn", "wiggle", "center_head"];
+export const MAIN_TRANSITIONS = ["none", "fade", "crossfade", "flash", "pulse"];
+export const AIM_TRANSITIONS = ["none", "fade", "flash", "pulse"];
+
+// What each palette item drops onto the timeline.
+export const PALETTE = [
+  { track: "motion", label: "Roll", clip: { duration: 400, type: "roll", turn: 0, speed: 0.5 } },
+  { track: "motion", label: "Turn", clip: { duration: 300, type: "turn", turn: 45 } },
+  { track: "motion", label: "Wiggle", clip: { duration: 400, type: "wiggle", power: 0.5 } },
+  { track: "motion", label: "Center head", clip: { duration: 500, type: "center_head" } },
+  { track: "main", label: "Colour", clip: { duration: 500, type: "color", color: "cyan",
+    transition: "fade" } },
+  { track: "aim", label: "Aim level", clip: { duration: 300, type: "level", brightness: 255,
+    transition: "none" } },
+];
+
+export const clone = (value) => structuredClone(value);
+
+export function lowest(value) {
+  return value !== null && typeof value === "object" ? value.min : value;
+}
+
+export function highest(value) {
+  return value !== null && typeof value === "object" ? value.max : value;
+}
+
+export function isRange(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+// Move a number or range by delta, keeping a range's spread.
+export function shifted(value, delta) {
+  if (isRange(value)) return { min: value.min + delta, max: value.max + delta };
+  return value + delta;
+}
+
+export function snap(ms) {
+  return Math.max(0, Math.round(ms / SNAP_MS) * SNAP_MS);
+}
+
+export function clipStart(clip) {
+  return lowest(clip.start);
+}
+
+// Clips may not overlap at their shortest (the server's rule), so layout uses minimums.
+export function clipEnd(clip) {
+  return lowest(clip.start) + lowest(clip.duration);
+}
+
+export function clipLatestEnd(clip) {
+  return highest(clip.start) + highest(clip.duration);
+}
+
+export function toRgb(color) {
+  if (Array.isArray(color)) return color;
+  if (typeof color === "string" && color.startsWith("#") && color.length === 7) {
+    return [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
+  }
+  return MOOD_COLOURS[color] || [0, 0, 0];
+}
+
+export function toHex(rgb) {
+  return `#${rgb.map((c) => Math.round(c).toString(16).padStart(2, "0")).join("")}`;
+}
+
+export function css(rgb) {
+  return `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`;
+}
+
+export function colourName(color) {
+  if (typeof color === "string" && !color.startsWith("#")) return color.replace(/_/g, " ");
+  const hex = toHex(toRgb(color));
+  const named = Object.entries(MOOD_COLOURS).find(([, rgb]) => toHex(rgb) === hex);
+  return named ? named[0].replace(/_/g, " ") : hex;
+}
+
+function plain(value) {
+  return isRange(value) ? `${value.min}–${value.max}` : `${value}`;
+}
+
+export function clipLabel(track, clip) {
+  if (track === "motion") {
+    switch (clip.type) {
+      case "roll": return `Roll ${plain(clip.turn ?? 0)}°${clip.reverse ? " back" : ""}`;
+      case "turn": return `Turn ${plain(clip.turn ?? 0)}°`;
+      case "wiggle": return "Wiggle";
+      default: return "Center head";
+    }
+  }
+  const transition = clip.transition && clip.transition !== "none" ? ` ${clip.transition}` : "";
+  if (track === "main") return `${colourName(clip.color)}${transition}`;
+  return `Aim ${plain(clip.brightness)}${transition}`;
+}
+
+export function blankVariant() {
+  return { motion: [], main: [], aim: [], mirror: false, repeats: [] };
+}
+
+export function blankMood(name = "new_mood") {
+  return {
+    schema: 1,
+    name,
+    description: "Describe when BB-8 should feel like this.",
+    tags: [],
+    floor_only: false,
+    variants: [blankVariant()],
+  };
+}
+
+// Fill in the optional keys so the editor can rely on them.
+export function normalise(mood) {
+  const result = clone(mood);
+  result.tags = result.tags || [];
+  result.floor_only = Boolean(result.floor_only);
+  result.variants = result.variants.map((variant) => ({ ...blankVariant(), ...variant }));
+  return result;
+}
+
+// Where a clip of this length fits, starting from `at`: the first gap at or after it.
+export function freeStart(clips, at, duration, ignore = -1) {
+  const others = clips.filter((_, i) => i !== ignore).sort((a, b) => clipStart(a) - clipStart(b));
+  let start = Math.max(0, at);
+  for (const other of others) {
+    if (start + duration <= clipStart(other)) break;
+    if (start < clipEnd(other)) start = clipEnd(other);
+  }
+  return start + duration <= MAX_MOOD_MS ? start : null;
+}
+
+// The room a clip has to move or grow in without touching its neighbours.
+export function neighbours(clips, index) {
+  const own = clips[index];
+  let before = 0;
+  let after = MAX_MOOD_MS;
+  clips.forEach((clip, i) => {
+    if (i === index) return;
+    if (clipStart(clip) < clipStart(own)) before = Math.max(before, clipEnd(clip));
+    else after = Math.min(after, clipStart(clip));
+  });
+  return { before, after };
+}
+
+export function sortClips(clips) {
+  return clips.sort((a, b) => clipStart(a) - clipStart(b));
+}
+
+export function moodEnd(variant) {
+  let end = 0;
+  for (const { key } of TRACKS) {
+    for (const clip of variant[key]) end = Math.max(end, clipLatestEnd(clip));
+  }
+  return end;
+}

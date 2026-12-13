@@ -1,0 +1,528 @@
+// The timeline: three tracks of clips you drag in from the palette, move and resize by
+// their edges (snapping to 50 ms), with variant tabs, repeat sections and zoom.
+// It never changes the mood it was given: every edit is sent up as a new copy.
+
+import {
+  MAX_MOOD_MS, MAX_VARIANTS, PALETTE, SNAP_MS, TRACKS, clipEnd, clipLabel,
+  clipLatestEnd, clipStart, clone, css, freeStart, highest, lowest, moodEnd, neighbours,
+  shifted, snap, sortClips, toRgb,
+} from "./mood.js";
+
+const LABEL_WIDTH = 96;
+const EDGE_PX = 7;
+const ZOOMS = [0.05, 0.1, 0.2, 0.35, 0.5, 0.8, 1.2];
+
+const template = `
+<style>
+  * { box-sizing: border-box; }
+  :host { display: block; border-top: 1px solid var(--divider-color);
+          background: var(--card-background-color); }
+  :host([hidden]) { display: none; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; }
+  .bar .spacer { flex: 1; }
+  .tabs { display: flex; gap: 2px; }
+  .tabs button[aria-selected="true"] { border-color: var(--primary-color);
+                                       color: var(--primary-color); }
+  button {
+    font: inherit; color: inherit; background: var(--card-background-color);
+    border: 1px solid var(--divider-color); border-radius: 6px; padding: 4px 10px; cursor: pointer;
+  }
+  button:disabled { opacity: 0.45; cursor: default; }
+  label { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; }
+  .palette { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 8px; }
+  .chip { cursor: grab; font-size: 13px; padding: 3px 10px; border-radius: 14px; }
+  .chip[data-track="motion"] { border-color: var(--bb8-motion, #e8772e); }
+  .chip[data-track="main"] { border-color: var(--secondary-text-color); }
+  .chip[data-track="aim"] { border-color: var(--bb8-aim, #4a8fd9); }
+  .scroller { overflow-x: auto; overflow-y: hidden; padding-bottom: 8px; position: relative; }
+  .rows { position: relative; }
+  .row { display: flex; height: 40px; }
+  .row.ruler { height: 24px; }
+  .row.repeats { height: 22px; }
+  .name {
+    position: sticky; left: 0; z-index: 2; flex: none; width: ${LABEL_WIDTH}px;
+    display: flex; align-items: center; padding-left: 12px; font-size: 13px;
+    background: var(--card-background-color); color: var(--secondary-text-color);
+  }
+  .lane { position: relative; flex: none; border-bottom: 1px solid var(--divider-color); }
+  .row.ruler .lane { cursor: pointer; border-bottom: none; }
+  .tick { position: absolute; top: 0; height: 100%; border-left: 1px solid var(--divider-color);
+          font-size: 11px; padding-left: 3px; color: var(--secondary-text-color);
+          font-variant-numeric: tabular-nums; }
+  .lane.drop { background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.08); }
+  .clip {
+    position: absolute; top: 5px; height: 30px; min-width: 6px; padding: 0 8px;
+    border-radius: 5px; border: 1px solid rgba(0, 0, 0, 0.25); overflow: hidden;
+    font-size: 12px; line-height: 28px; white-space: nowrap; text-overflow: ellipsis;
+    text-align: left; cursor: grab; touch-action: none; color: #fff;
+  }
+  .clip.motion { background: var(--bb8-motion, #e8772e); }
+  .clip.aim { background: var(--bb8-aim, #4a8fd9); }
+  .clip.selected { outline: 2px solid var(--primary-text-color); outline-offset: 1px; z-index: 1; }
+  .clip .tail {
+    position: absolute; top: 0; bottom: 0;
+    background: repeating-linear-gradient(135deg, rgba(255,255,255,0.45) 0 4px, transparent 4px 8px);
+  }
+  .clip.edge-cursor { cursor: ew-resize; }
+  .repeat {
+    position: absolute; top: 3px; height: 16px; border-radius: 8px; font-size: 11px;
+    line-height: 14px; padding: 0 8px; cursor: pointer; text-align: left;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    border: 1px dashed var(--primary-color); color: var(--primary-color);
+    background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.1);
+  }
+  .repeat.selected { border-style: solid; }
+  .playhead { position: absolute; top: 0; bottom: 0; width: 2px; z-index: 3;
+              background: var(--primary-color); pointer-events: none; }
+  .hint { font-size: 12px; color: var(--secondary-text-color); padding: 0 12px 8px; }
+</style>
+<div class="bar">
+  <div class="tabs" role="tablist" aria-label="Variants"></div>
+  <button class="add-variant" type="button" title="Add a variant: one is picked at random each time">Add variant</button>
+  <button class="remove-variant" type="button">Remove variant</button>
+  <label><input type="checkbox" class="mirror"> Mirror turns at random</label>
+  <button class="add-repeat" type="button" title="Repeat the selected clip's span (or the whole variant)">Add repeat</button>
+  <span class="spacer"></span>
+  <button class="zoom-out" type="button" aria-label="Zoom out">−</button>
+  <button class="zoom-fit" type="button">Fit</button>
+  <button class="zoom-in" type="button" aria-label="Zoom in">+</button>
+</div>
+<div class="palette" aria-label="Clips to add: drag onto a track, or click to add at the end"></div>
+<div class="scroller"><div class="rows"></div></div>
+<div class="hint">Drag clips to move them, drag an edge to resize. Arrow keys move the selected clip by 50 ms (Shift resizes it); Delete removes it.</div>
+`;
+
+export class BB8Timeline extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" }).innerHTML = template;
+    const $ = (selector) => this.shadowRoot.querySelector(selector);
+    this._rows = $(".rows");
+    this._scroller = $(".scroller");
+    this._tabs = $(".tabs");
+    this._mirror = $(".mirror");
+    this._mood = null;
+    this._variant = 0;
+    this._selection = null;
+    this._playhead = 0;
+    this._zoom = 2;
+    this._dragging = null; // palette item being dragged in
+    this._buildPalette($(".palette"));
+    $(".add-variant").addEventListener("click", () => this._addVariant());
+    $(".remove-variant").addEventListener("click", () => this._removeVariant());
+    $(".add-repeat").addEventListener("click", () => this._addRepeat());
+    this._mirror.addEventListener("change", () => this._edit((variant) => {
+      variant.mirror = this._mirror.checked;
+    }, "Mirror turns"));
+    $(".zoom-in").addEventListener("click", () => this._setZoom(this._zoom + 1));
+    $(".zoom-out").addEventListener("click", () => this._setZoom(this._zoom - 1));
+    $(".zoom-fit").addEventListener("click", () => this._fit());
+    this._removeVariantButton = $(".remove-variant");
+    this._addVariantButton = $(".add-variant");
+  }
+
+  set mood(mood) {
+    this._mood = mood;
+    this._variant = Math.min(this._variant, mood ? mood.variants.length - 1 : 0);
+    this._render();
+  }
+
+  set variant(index) {
+    this._variant = index;
+    this._render();
+  }
+
+  // Selecting only re-marks blocks: re-rendering would replace a clip mid-drag.
+  set selection(selection) {
+    this._selection = selection;
+    this._markSelection();
+  }
+
+  _markSelection() {
+    const selected = this._selection;
+    for (const block of this.shadowRoot.querySelectorAll(".clip, .repeat")) {
+      const index = Number(block.dataset.index);
+      const on = block.classList.contains("repeat")
+        ? selected?.type === "repeat" && selected.index === index
+        : selected?.type === "clip" && selected.track === block.dataset.track &&
+          selected.index === index;
+      block.classList.toggle("selected", on);
+    }
+  }
+
+  set playhead(ms) {
+    this._playhead = ms;
+    const line = this.shadowRoot.querySelector(".playhead");
+    if (line) line.style.left = `${LABEL_WIDTH + ms * this._scale()}px`;
+  }
+
+  _scale() { return ZOOMS[this._zoom]; }
+
+  _setZoom(index) {
+    this._zoom = Math.max(0, Math.min(ZOOMS.length - 1, index));
+    this._render();
+  }
+
+  // Zoom so the whole variant fits (called when a mood is opened).
+  fit() { this._fit(); }
+
+  _fit() {
+    const end = Math.max(1000, moodEnd(this._current()) + 300);
+    const room = this._scroller.clientWidth - LABEL_WIDTH - 16;
+    let best = 0;
+    ZOOMS.forEach((zoom, index) => { if (zoom * end <= room) best = index; });
+    this._setZoom(best);
+  }
+
+  _current() { return this._mood.variants[this._variant]; }
+
+  _send(name, detail) {
+    this.dispatchEvent(new CustomEvent(name, { detail, bubbles: true, composed: true }));
+  }
+
+  // Apply `change` to a copy of the shown variant and send the new mood up.
+  _edit(change, label, selection = this._selection) {
+    const mood = clone(this._mood);
+    const variant = mood.variants[this._variant];
+    if (change(variant, mood) === false) return;
+    for (const { key } of TRACKS) sortClips(variant[key]);
+    this._send("edit", { mood, label, selection });
+  }
+
+  _buildPalette(container) {
+    for (const [index, item] of PALETTE.entries()) {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "chip";
+      chip.draggable = true;
+      chip.dataset.track = item.track;
+      chip.textContent = item.label;
+      chip.title = `${TRACKS.find((t) => t.key === item.track).label}: drag onto the track`;
+      chip.addEventListener("dragstart", (event) => {
+        this._dragging = item;
+        event.dataTransfer.setData("text/plain", String(index));
+        event.dataTransfer.effectAllowed = "copy";
+      });
+      chip.addEventListener("dragend", () => { this._dragging = null; });
+      chip.addEventListener("click", () => {
+        const clips = this._current()[item.track];
+        const end = clips.reduce((latest, clip) => Math.max(latest, clipEnd(clip)), 0);
+        this._insert(item, end);
+      });
+      container.append(chip);
+    }
+  }
+
+  _insert(item, at) {
+    const clips = this._current()[item.track];
+    const start = freeStart(clips, snap(at), item.clip.duration);
+    if (start === null) {
+      this._send("notice", { message: `No room for that clip: a mood ends by ${MAX_MOOD_MS / 1000} s.` });
+      return;
+    }
+    const clip = { start, ...clone(item.clip) };
+    const position = [...clips, clip].sort((a, b) => clipStart(a) - clipStart(b)).indexOf(clip);
+    this._edit((variant) => { variant[item.track].push(clip); }, `Add ${item.label.toLowerCase()}`,
+      { type: "clip", track: item.track, index: position });
+  }
+
+  _addVariant() {
+    if (this._mood.variants.length >= MAX_VARIANTS) return;
+    const index = this._mood.variants.length;
+    const mood = clone(this._mood);
+    mood.variants.push(clone(this._current())); // start from a copy: variants are variations
+    this._variant = index;
+    this._send("edit", { mood, label: "Add variant", selection: null });
+    this._send("variant", { index });
+  }
+
+  _removeVariant() {
+    if (this._mood.variants.length <= 1) return;
+    const mood = clone(this._mood);
+    mood.variants.splice(this._variant, 1);
+    this._variant = Math.max(0, this._variant - 1);
+    this._send("edit", { mood, label: "Remove variant", selection: null });
+    this._send("variant", { index: this._variant });
+  }
+
+  _addRepeat() {
+    const variant = this._current();
+    const selection = this._selection;
+    let from = 0;
+    let to = moodEnd(variant);
+    if (selection?.type === "clip") {
+      const clip = variant[selection.track][selection.index];
+      from = clipStart(clip);
+      to = clipEnd(clip);
+    }
+    if (to <= from) {
+      this._send("notice", { message: "Add some clips first: a repeat section needs a span to repeat." });
+      return;
+    }
+    const index = variant.repeats.length;
+    this._edit((v) => { v.repeats.push({ from, to, count: 2, mirror: false }); }, "Add repeat",
+      { type: "repeat", index });
+  }
+
+  _render() {
+    if (!this._mood) {
+      this._rows.replaceChildren();
+      return;
+    }
+    const variant = this._current();
+    const hadFocus = this.shadowRoot.activeElement?.classList.contains("clip");
+    this._mirror.checked = Boolean(variant.mirror);
+    this._removeVariantButton.disabled = this._mood.variants.length <= 1;
+    this._addVariantButton.disabled = this._mood.variants.length >= MAX_VARIANTS;
+    this._tabs.replaceChildren(...this._mood.variants.map((_, index) => {
+      const tab = document.createElement("button");
+      tab.type = "button";
+      tab.role = "tab";
+      tab.textContent = `Variant ${index + 1}`;
+      tab.setAttribute("aria-selected", String(index === this._variant));
+      tab.addEventListener("click", () => this._send("variant", { index }));
+      return tab;
+    }));
+    const scale = this._scale();
+    const width = Math.ceil((Math.max(5000, moodEnd(variant) + 2000)) * scale);
+    const rows = [this._ruler(width, scale), this._repeatRow(variant, width, scale)];
+    for (const { key, label } of TRACKS) rows.push(this._track(key, label, variant, width, scale));
+    const playhead = document.createElement("div");
+    playhead.className = "playhead";
+    playhead.style.left = `${LABEL_WIDTH + this._playhead * scale}px`;
+    this._rows.style.width = `${LABEL_WIDTH + width}px`;
+    this._rows.replaceChildren(...rows, playhead);
+    this._markSelection();
+    if (hadFocus) this.shadowRoot.querySelector(".clip.selected")?.focus();
+  }
+
+  _row(className, name, width) {
+    const row = document.createElement("div");
+    row.className = `row ${className}`;
+    const label = document.createElement("div");
+    label.className = "name";
+    label.textContent = name;
+    const lane = document.createElement("div");
+    lane.className = "lane";
+    lane.style.width = `${width}px`;
+    row.append(label, lane);
+    return [row, lane];
+  }
+
+  _ruler(width, scale) {
+    const [row, lane] = this._row("ruler", "", width);
+    const step = scale >= 0.35 ? 250 : scale >= 0.1 ? 1000 : 5000;
+    for (let ms = 0; ms * scale < width; ms += step) {
+      const tick = document.createElement("span");
+      tick.className = "tick";
+      tick.style.left = `${ms * scale}px`;
+      tick.textContent = `${ms / 1000}s`;
+      lane.append(tick);
+    }
+    lane.addEventListener("click", (event) => {
+      const ms = (event.clientX - lane.getBoundingClientRect().left) / scale;
+      this._send("seek", { time: Math.max(0, snap(ms)) });
+    });
+    return row;
+  }
+
+  _repeatRow(variant, width, scale) {
+    const [row, lane] = this._row("repeats", "Repeats", width);
+    variant.repeats.forEach((section, index) => {
+      const block = document.createElement("button");
+      block.type = "button";
+      block.className = "repeat";
+      block.dataset.index = String(index);
+      block.style.left = `${section.from * scale}px`;
+      block.style.width = `${Math.max(12, (section.to - section.from) * scale)}px`;
+      block.textContent = `× ${typeof section.count === "object" ? `${section.count.min}–${section.count.max}` : section.count}${section.mirror ? " mirrored" : ""}`;
+      block.addEventListener("click", () => this._send("select", { type: "repeat", index }));
+      lane.append(block);
+    });
+    return row;
+  }
+
+  _track(key, label, variant, width, scale) {
+    const [row, lane] = this._row(key, label, width);
+    lane.dataset.track = key;
+    lane.addEventListener("dragover", (event) => {
+      if (this._dragging?.track !== key) return;
+      event.preventDefault();
+      lane.classList.add("drop");
+    });
+    lane.addEventListener("dragleave", () => lane.classList.remove("drop"));
+    lane.addEventListener("drop", (event) => {
+      lane.classList.remove("drop");
+      if (this._dragging?.track !== key) return;
+      event.preventDefault();
+      const ms = (event.clientX - lane.getBoundingClientRect().left) / scale;
+      this._insert(this._dragging, ms);
+      this._dragging = null;
+    });
+    lane.addEventListener("pointerdown", (event) => {
+      if (event.target === lane) this._send("select", null);
+    });
+    let previous = [0, 0, 0];
+    variant[key].forEach((clip, index) => {
+      lane.append(this._clip(key, clip, index, scale, previous));
+      if (key === "main") previous = toRgb(clip.color);
+    });
+    return row;
+  }
+
+  _clip(track, clip, index, scale, previousRgb) {
+    const block = document.createElement("button");
+    block.type = "button";
+    block.className = `clip ${track}`;
+    block.dataset.track = track;
+    block.dataset.index = String(index);
+    const start = clipStart(clip);
+    const minWidth = lowest(clip.duration) * scale;
+    block.style.left = `${start * scale}px`;
+    block.style.width = `${Math.max(6, (clipLatestEnd(clip) - start) * scale)}px`;
+    block.textContent = clipLabel(track, clip);
+    block.title = `${clipLabel(track, clip)}: ${start} ms for ${lowest(clip.duration)}` +
+      `${highest(clip.duration) !== lowest(clip.duration) ? `–${highest(clip.duration)}` : ""} ms`;
+    if (track === "main") this._paintMain(block, clip, previousRgb);
+    if (track === "aim") block.style.opacity = String(0.45 + 0.55 * (lowest(clip.brightness) / 255));
+    const spread = (clipLatestEnd(clip) - clipEnd(clip)) * scale;
+    if (spread > 0) {
+      const tail = document.createElement("span");
+      tail.className = "tail";
+      tail.style.left = `${minWidth}px`;
+      tail.style.width = `${spread}px`;
+      block.append(tail);
+    }
+    this._dragBehaviour(block, track, index, scale);
+    block.addEventListener("keydown", (event) => this._key(event, track, index));
+    return block;
+  }
+
+  // Main-light clips show their light: fades as gradients, flashes and pulses as stripes.
+  _paintMain(block, clip, previousRgb) {
+    const to = css(toRgb(clip.color));
+    const count = Math.max(1, Math.round(lowest(clip.count ?? 1)));
+    const stops = [];
+    switch (clip.transition) {
+      case "fade":
+        block.style.background = `linear-gradient(to right, ${css(previousRgb)}, ${to})`;
+        break;
+      case "crossfade":
+        block.style.background = `linear-gradient(to right, ${css(toRgb(clip.from_color ?? [0, 0, 0]))}, ${to})`;
+        break;
+      case "flash":
+        for (let i = 0; i < count; i += 1) {
+          const a = (100 * i) / count;
+          const b = (100 * (i + 0.5)) / count;
+          const c = (100 * (i + 1)) / count;
+          stops.push(`${to} ${a}%`, `${to} ${b}%`, `#000 ${b}%`, `#000 ${c}%`);
+        }
+        block.style.background = `linear-gradient(to right, ${stops.join(", ")})`;
+        break;
+      case "pulse":
+        for (let i = 0; i < count; i += 1) {
+          stops.push(`#000 ${(100 * i) / count}%`, `${to} ${(100 * (i + 0.5)) / count}%`,
+            `#000 ${(100 * (i + 1)) / count}%`);
+        }
+        block.style.background = `linear-gradient(to right, ${stops.join(", ")})`;
+        break;
+      default:
+        block.style.background = to;
+    }
+    // Gradients run from dark to light, so one text colour must read on both.
+    block.style.color = "#fff";
+    block.style.textShadow = "0 0 3px #000, 0 1px 2px #000";
+  }
+
+  _dragBehaviour(block, track, index, scale) {
+    const edgeAt = (event) => {
+      const box = block.getBoundingClientRect();
+      if (event.clientX - box.left < EDGE_PX) return "start";
+      if (box.left + lowest(this._current()[track][index].duration) * scale - event.clientX <
+        EDGE_PX && event.clientX - box.left > EDGE_PX) return "end";
+      return "move";
+    };
+    block.addEventListener("pointermove", (event) => {
+      if (!block.hasPointerCapture(event.pointerId)) {
+        block.classList.toggle("edge-cursor", edgeAt(event) !== "move");
+      }
+    });
+    block.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      block.focus();
+      const clips = this._current()[track];
+      const clip = clips[index];
+      const mode = edgeAt(event);
+      const room = neighbours(clips, index);
+      const start = clipStart(clip);
+      const duration = lowest(clip.duration);
+      const originX = event.clientX;
+      let delta = 0;
+      block.setPointerCapture(event.pointerId);
+      this._send("select", { type: "clip", track, index });
+      const move = (moveEvent) => {
+        const ms = snap(Math.abs((moveEvent.clientX - originX) / scale)) *
+          Math.sign(moveEvent.clientX - originX);
+        if (mode === "move") {
+          delta = Math.max(room.before - start, Math.min(room.after - start - duration, ms));
+          block.style.left = `${(start + delta) * scale}px`;
+        } else if (mode === "end") {
+          delta = Math.max(-duration, Math.min(room.after - start - duration, ms));
+          block.style.width = `${Math.max(6, (duration + delta) * scale)}px`;
+        } else {
+          delta = Math.max(room.before - start, Math.min(duration, ms));
+          block.style.left = `${(start + delta) * scale}px`;
+          block.style.width = `${Math.max(6, (duration - delta) * scale)}px`;
+        }
+      };
+      const up = () => {
+        block.removeEventListener("pointermove", move);
+        block.removeEventListener("pointerup", up);
+        block.removeEventListener("pointercancel", up);
+        if (delta !== 0) this._apply(track, index, mode, delta);
+      };
+      block.addEventListener("pointermove", move);
+      block.addEventListener("pointerup", up);
+      block.addEventListener("pointercancel", up);
+    });
+  }
+
+  _apply(track, index, mode, delta) {
+    const labels = { move: "Move clip", end: "Resize clip", start: "Resize clip" };
+    // Clips can't pass each other, so a moved clip keeps its index.
+    this._edit((variant) => {
+      const clip = variant[track][index];
+      if (mode !== "end") clip.start = shifted(clip.start, delta);
+      if (mode === "end") clip.duration = shifted(clip.duration, delta);
+      if (mode === "start") clip.duration = shifted(clip.duration, -delta);
+    }, labels[mode], { type: "clip", track, index });
+  }
+
+  _key(event, track, index) {
+    const clips = this._current()[track];
+    const clip = clips[index];
+    const room = neighbours(clips, index);
+    const step = event.key === "ArrowRight" ? SNAP_MS : event.key === "ArrowLeft" ? -SNAP_MS : 0;
+    if (event.key === "Delete" || event.key === "Backspace") {
+      event.preventDefault();
+      this._edit((variant) => { variant[track].splice(index, 1); }, "Remove clip", null);
+      return;
+    }
+    if (!step) return;
+    event.preventDefault();
+    if (event.shiftKey) {
+      const duration = lowest(clip.duration) + step;
+      if (duration < 0 || clipStart(clip) + duration > room.after) return;
+      this._edit((variant) => { variant[track][index].duration = shifted(clip.duration, step); },
+        "Resize clip");
+    } else {
+      const start = clipStart(clip) + step;
+      if (start < room.before || start + lowest(clip.duration) > room.after) return;
+      this._edit((variant) => { variant[track][index].start = shifted(clip.start, step); },
+        "Move clip");
+    }
+  }
+}
+
+if (!customElements.get("bb8-timeline")) customElements.define("bb8-timeline", BB8Timeline);

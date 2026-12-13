@@ -262,6 +262,26 @@ Please report results in an issue, with the firmware version from the
 - [ ] *(Experimental)* Calibrate heading sets the forward direction.
 - [ ] First-reaction time after a quiet spell (for this README).
 
+### Mood designer checklist
+
+- [ ] **BB-8 Moods** appears in the sidebar for admins only, and **Visit** on the
+      BB-8 device page opens it.
+- [ ] Dragging a clip from the palette onto its track adds it where you drop it;
+      clicking a palette item adds it at the end of its track.
+- [ ] Clips move by dragging and resize by their edges, snapping to 50 ms, and
+      never overlap their neighbours. Arrow keys move the selected clip
+      (Shift resizes it) and Delete removes it.
+- [ ] Each light transition (switch, fade, crossfade, flash, pulse) looks the same
+      on the timeline, on the virtual BB-8 and on the real one.
+- [ ] With a BB-8 picked, the virtual BB-8 matches what **Try on BB-8** does
+      (same path shape, colours and timing), including after **Reshuffle**.
+- [ ] On the charger, the preview says Lights only and why.
+- [ ] Approving an agent's draft makes it playable by name; Discard removes it.
+- [ ] Saving a built-in marks it "edited"; **Reset to original** restores it.
+- [ ] Leaving a mood with unsaved changes asks first; undo and redo work.
+- [ ] On a phone (narrow screen) the panel shows the list, the virtual BB-8 and
+      **Try on BB-8**.
+
 ## Development
 
 ```bash
