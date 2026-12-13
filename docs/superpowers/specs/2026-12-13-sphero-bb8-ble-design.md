@@ -209,10 +209,10 @@ Proposed limits (owner may tune; to be calibrated on hardware):
 
 | Limit | Table top | Floor |
 |---|---|---|
-| Speed cap (0–255 roll speed) | 45 | 180 |
-| Max single roll duration | 600 ms | 3 s |
+| Speed cap (0–255 roll speed) | 30 | 180 |
+| Max single roll duration | 500 ms | 2 s |
 | Max behaviour run time | 15 s | 60 s |
-| Net displacement budget (open-loop estimate) | ~15 cm | ~2 m |
+| Net displacement budget (open-loop estimate) | ~15 cm | ~3 m |
 | Raw motor commands | blocked | allowed, power capped at 120 |
 | Stop on collision | yes, abort behaviour | yes, stop that roll, behaviour continues unless magnitude is high |
 

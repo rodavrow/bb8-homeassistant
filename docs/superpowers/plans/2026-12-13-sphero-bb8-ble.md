@@ -28,9 +28,9 @@
 - Sequence numbers run 1–255, skipping 0 (as bb8-esphome).
 - Power state is polled every 60 s **only while connected** (async power messages carry no
   voltage on real hardware, per bb8-esphome).
-- Mode limits (spec 6.1): Table top speed 45, roll 600 ms, behaviour 15 s, budget 15 cm, raw motors
-  blocked; Floor speed 180, roll 3000 ms, behaviour 60 s, budget 200 cm, raw motor power cap 120.
-- Displacement estimate factor `CM_PER_SPEED_UNIT_SECOND = 0.6` (conservative over-estimate).
+- Mode limits (spec 6.1): Table top speed 30, roll 500 ms, behaviour 15 s, budget 15 cm, raw motors
+  blocked; Floor speed 180, roll 2000 ms, behaviour 60 s, budget 300 cm, raw motor power cap 120.
+- Displacement estimate factor `CM_PER_SPEED_UNIT_SECOND = 0.8` (ruling in Task 3).
 - Linger default 180 s, range 60–1800 s. Keep-alive after 1.5 s idle. Packet spacing ≥ 50 ms.
   Power-state wait after connect: 1 s. Stay-awake retries: 60, 120, 300 s, then switch off.
 - mypy: `--strict` for the pure core; HA platform modules get `disallow_subclassing_any = false`
