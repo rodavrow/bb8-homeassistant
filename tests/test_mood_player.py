@@ -123,7 +123,43 @@ class TimingTests(PlayerHarness):
         self.assertEqual(self.player.last_plan.seed, 11)
 
 
+class SlowTransport(TimedTransport):
+    """Like api.py: wait 50 ms after the previous write finished, and each write takes
+    20 ms, so a busy queue falls further behind with every command."""
+
+    last_write_end: float | None = None
+
+    async def send(self, command: object, *, want_reply: bool = False, connect: bool = True,
+                   urgent: bool = False) -> None:
+        if self.last_write_end is not None:
+            await self.clock.sleep(max(0.0, self.last_write_end + 0.05 - self.clock()))
+        await super().send(command, want_reply=want_reply, connect=connect, urgent=urgent)
+        self.clock.advance(0.02)
+        self.last_write_end = self.clock()
+
+
 class SafetyTests(PlayerHarness):
+    async def test_regression_roll_ends_on_time_when_sends_fall_behind(self) -> None:
+        self.transport = SlowTransport(self.clock)
+        self.motion = motion.MotionController(self.transport, self.clock.sleep)
+        self.lights = lights_module.LightController(self.transport)
+        self.player = self.make_player(self.clock.sleep)
+        self.motion.set_mode(Mode.FLOOR)
+        # Both lights fade throughout a 2 s roll: more traffic than the link can carry.
+        await self.play(mood(
+            motion=[roll(0, 2000)],
+            main=[colour(0, 2000, "blue", transition="fade")],
+            aim=[{"start": 0, "duration": 2000, "type": "level", "brightness": 255,
+                  "transition": "fade"}],
+        ))
+        sends = list(zip(self.transport.times, self.transport.sent, strict=True))
+        roll_at = next(t for t, c in sends if c.cid == ROLL_CID and c.data[0] > 0)
+        stop_at = next(t for t, c in sends if c.cid == ROLL_CID and c.data[0] == 0
+                       and t > roll_at)
+        # Planned 2000 ms, plus the 50 ms continuation margin, plus finishing the write in
+        # flight and the stop's own wait (2 x (50 + 20) ms) -- not the queue's whole backlog.
+        self.assertLessEqual(round((stop_at - roll_at) * 1000), 2000 + 50 + 140)
+
     async def test_lights_only_while_charging_sends_no_motion(self) -> None:
         self.transport.power = CHARGING
         await self.play(mood(motion=[roll(0, 300)], main=[colour(0, 300)]))

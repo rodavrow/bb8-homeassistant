@@ -20,7 +20,7 @@ from ..lights import LightController
 from ..motion import CollisionAbort, MotionController, MovementMode
 from .compile import Intensity, Plan, compile_mood
 from .model import RGB, Mood
-from .schedule import Op, Sent, expand, schedule
+from .schedule import CONTINUE_WITHIN_MS, Op, Sent, expand, schedule
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -282,5 +282,7 @@ class MoodPlayer:
         if allowed is None:  # the mode cut the speed to 0: BB-8 just turned
             return
         run.roll_started = self._clock()
-        if allowed < scheduled:
-            run.roll_deadline = run.roll_started + allowed / 1000
+        # Always end the roll by its planned end (plus the margin in which a following roll
+        # takes over), however far behind the command queue has fallen.
+        limit = allowed if allowed < scheduled else scheduled + CONTINUE_WITHIN_MS
+        run.roll_deadline = run.roll_started + limit / 1000
