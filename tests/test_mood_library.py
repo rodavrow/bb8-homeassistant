@@ -66,9 +66,45 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(self.library.kind("wave"), "draft")
         self.assertEqual(self.library.get_draft("wave"), mood("wave"))
         self.assertEqual(self.library.drafts(), [{
-            "name": "wave", "author": "agent", "created": "2026-12-13T10:00:00",
-            "mood": model.mood_to_dict(mood("wave")),
+            "name": "wave", "author": "agent", "by": "agent", "submitter": None,
+            "created": "2026-12-13T10:00:00", "mood": model.mood_to_dict(mood("wave")),
         }])
+
+    def test_submitted_draft_names_who_sent_it(self) -> None:
+        sam = library_module.Submitter("u1", "Sam")
+        self.library.draft(mood("wave"), "user", sam)
+        (entry,) = self.library.drafts()
+        self.assertEqual((entry["author"], entry["by"], entry["submitter"]), ("user", "Sam", sam))
+        self.assertEqual(self.library.draft_submitter("wave"), sam)
+
+    def test_submitter_can_replace_their_own_draft(self) -> None:
+        sam = library_module.Submitter("u1", "Sam")
+        self.library.draft(mood("wave", "red"), "user", sam)
+        self.library.draft(mood("wave", "green"), "user", library_module.Submitter("u1", "Sam B"))
+        self.assertEqual(self.library.get_draft("wave"), mood("wave", "green"))
+
+    def test_draft_never_replaces_someone_elses(self) -> None:
+        sam = library_module.Submitter("u1", "Sam")
+        alex = library_module.Submitter("u2", "Alex")
+        self.library.draft(mood("wave", "red"), "user", sam)
+        for author, submitter in (("user", alex), ("agent", None)):
+            with self.assertRaises(model.MoodError) as caught:
+                self.library.draft(mood("wave", "green"), author, submitter)
+            self.assertIn("Sam", str(caught.exception))
+        self.library.draft(mood("agent_idea"), "agent")
+        with self.assertRaises(model.MoodError):
+            self.library.draft(mood("agent_idea", "blue"), "user", sam)
+        self.assertEqual(self.library.get_draft("wave"), mood("wave", "red"))
+
+    def test_submitter_survives_storage(self) -> None:
+        sam = library_module.Submitter("u1", "Sam")
+        self.library.draft(mood("wave"), "user", sam)
+        stored = self.library.dump()
+        self.assertEqual((stored["drafts"]["wave"]["user_id"], stored["drafts"]["wave"]["user_name"]),
+                         ("u1", "Sam"))
+        again = library_module.MoodLibrary(builtin.BUILTIN)
+        self.assertEqual(again.load(stored), [])
+        self.assertEqual(again.draft_submitter("wave"), sam)
 
     def test_approve_draft_creates_custom(self) -> None:
         self.library.draft(mood("wave"), "agent")

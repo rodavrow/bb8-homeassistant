@@ -1,13 +1,14 @@
 """The mood library: built-ins, the owner's edits and custom moods, and drafts.
 
 Live moods are what BB-8 plays. Drafts never play by name and never change a live mood
-until approved. Only the owner (the panel) saves, approves, deletes or resets; the agent's
-actions can only draft (spec section 10).
+until approved. Only admins (in the panel) save, approve, delete or reset; the agent and
+other users can only draft, and a draft never replaces someone else's.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
 
@@ -25,6 +26,36 @@ Change = Literal["custom", "override", "draft", "deleted", "reset"]
 Listener = Callable[[str, Change], None]
 
 
+@dataclass(frozen=True, slots=True)
+class Submitter:
+    """The Home Assistant user who submitted a draft from the panel."""
+
+    user_id: str
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
+class _Draft:
+    mood: Mood
+    author: Author
+    created: str
+    submitter: Submitter | None
+
+
+def _by(draft: _Draft) -> str:
+    if draft.author == "agent":
+        return "agent"
+    return draft.submitter.name if draft.submitter else "a user"
+
+
+def _same_owner(draft: _Draft, author: Author, submitter: Submitter | None) -> bool:
+    if draft.author != author:
+        return False
+    if draft.submitter is None or submitter is None:
+        return draft.submitter is submitter
+    return draft.submitter.user_id == submitter.user_id
+
+
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
@@ -35,7 +66,7 @@ class MoodLibrary:
         self._now = now
         self._custom: dict[str, Mood] = {}
         self._overrides: dict[str, Mood] = {}
-        self._drafts: dict[str, tuple[Mood, Author, str]] = {}
+        self._drafts: dict[str, _Draft] = {}
         self._listeners: list[Listener] = []
         # Entries skipped at load, kept as stored until a mood of the same name replaces them.
         self._skipped: dict[str, dict[str, Any]] = {section: {} for section in SECTIONS}
@@ -70,7 +101,8 @@ class MoodLibrary:
                 author = entry["author"]
                 if author not in ("agent", "user"):
                     raise MoodError("author", "must be agent or user")
-                self._drafts[name] = (mood, author, str(entry["created"]))
+                self._drafts[name] = _Draft(mood, author, str(entry["created"]),
+                                            self._stored_submitter(entry))
             except (MoodError, KeyError, TypeError) as err:
                 warnings.append(f"Skipped draft '{name}': {err}")
                 self._skipped["drafts"][name] = entry
@@ -106,6 +138,13 @@ class MoodLibrary:
         return result
 
     @staticmethod
+    def _stored_submitter(entry: Mapping[str, Any]) -> Submitter | None:
+        user_id, name = entry.get("user_id"), entry.get("user_name")
+        if isinstance(user_id, str) and isinstance(name, str):
+            return Submitter(user_id, name)
+        return None
+
+    @staticmethod
     def _named(name: str, data: Any) -> Mood:
         mood = parse_mood(data)
         if mood.name != name:
@@ -122,15 +161,22 @@ class MoodLibrary:
             },
             "drafts": {
                 **self._skipped["drafts"],
-                **{
-                    name: {"mood": mood_to_dict(mood), "author": author, "created": created}
-                    for name, (mood, author, created) in self._drafts.items()
-                },
+                **{name: self._stored_draft(draft) for name, draft in self._drafts.items()},
             },
         }
         if self._unreadable:
             result[UNREADABLE] = dict(self._unreadable)
         return result
+
+    @staticmethod
+    def _stored_draft(draft: _Draft) -> dict[str, Any]:
+        entry: dict[str, Any] = {
+            "mood": mood_to_dict(draft.mood), "author": draft.author, "created": draft.created,
+        }
+        if draft.submitter is not None:
+            entry["user_id"] = draft.submitter.user_id
+            entry["user_name"] = draft.submitter.name
+        return entry
 
     # --- reading ------------------------------------------------------------
 
@@ -154,14 +200,26 @@ class MoodLibrary:
         return [*self._builtin, *sorted(self._custom)]
 
     def drafts(self) -> list[dict[str, Any]]:
+        """Every draft: ``by`` is "agent" or the submitter's name; ``submitter`` stays
+        server-side (callers strip it before sending drafts to other users)."""
         return [
-            {"name": name, "author": author, "created": created, "mood": mood_to_dict(mood)}
-            for name, (mood, author, created) in self._drafts.items()
+            {"name": name, "author": draft.author, "by": _by(draft),
+             "submitter": draft.submitter, "created": draft.created,
+             "mood": mood_to_dict(draft.mood)}
+            for name, draft in self._drafts.items()
         ]
 
     def get_draft(self, name: str) -> Mood | None:
         entry = self._drafts.get(name)
-        return None if entry is None else entry[0]
+        return None if entry is None else entry.mood
+
+    def draft_author(self, name: str) -> Author | None:
+        entry = self._drafts.get(name)
+        return None if entry is None else entry.author
+
+    def draft_submitter(self, name: str) -> Submitter | None:
+        entry = self._drafts.get(name)
+        return None if entry is None else entry.submitter
 
     # --- changes ------------------------------------------------------------
 
@@ -186,13 +244,21 @@ class MoodLibrary:
         self._changed(mood.name, change)
         return change
 
-    def draft(self, mood: Mood, author: Author) -> None:
-        """Store a draft; one with the same name is replaced."""
-        if mood.name not in self._drafts and len(self._drafts) >= MAX_DRAFTS:
+    def draft(self, mood: Mood, author: Author, submitter: Submitter | None = None) -> None:
+        """Store a draft, replacing one of the same name only if it came from the same
+        author (the agent, or the same user): nobody's waiting work is overwritten."""
+        existing = self._drafts.get(mood.name)
+        if existing is not None and not _same_owner(existing, author, submitter):
+            raise MoodError(
+                "name",
+                f"'{mood.name}' already has a draft waiting from {_by(existing)}; "
+                "choose another name",
+            )
+        if existing is None and len(self._drafts) >= MAX_DRAFTS:
             raise MoodError(
                 "drafts", f"at most {MAX_DRAFTS} drafts; approve or discard one first"
             )
-        self._drafts[mood.name] = (mood, author, self._now())
+        self._drafts[mood.name] = _Draft(mood, author, self._now(), submitter)
         self._skipped["drafts"].pop(mood.name, None)
         self._changed(mood.name, "draft")
 

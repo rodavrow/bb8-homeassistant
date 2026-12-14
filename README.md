@@ -169,8 +169,9 @@ manual command (lights, roll, stop, sleep) cancels the running behaviour.
 
 ## Mood designer
 
-Open **BB-8 Moods** in the sidebar (admins only), or **Visit** on a BB-8's device
-page.
+Open **BB-8 Moods** in the sidebar, or **Visit** on a BB-8's device page. Every
+Home Assistant user can use it; only admins change what BB-8 plays (see
+**Who can do what** below).
 
 - **Pick a mood** on the left: built-in (marked *edited* once you've changed one),
   your custom moods, and drafts from agents. Or start a **New mood**.
@@ -192,8 +193,24 @@ page.
 - **Save**, **Save as…**, **Delete** a custom mood, or **Reset to original** for
   an edited built-in. Undo and redo work while you edit, and you're asked before
   leaving unsaved changes.
-- **Drafts:** agents can propose moods but can't change live ones. Open a draft
-  to watch it, then **Approve** it (it becomes playable by name) or **Discard** it.
+- **Drafts:** agents and other users can propose moods but can't change live
+  ones. Each draft says who sent it. Open one to watch it, then **Approve** it
+  (it becomes playable by name) or **Discard** it.
+
+### Who can do what
+
+| | Admins | Everyone else |
+| --- | --- | --- |
+| Browse moods, edit on screen, watch the virtual BB-8, **Try on BB-8** | ✓ | ✓ |
+| **Save**, **Save as…**, **Delete**, **Reset to original** | ✓ | |
+| **Submit for approval** (sends your version as a draft) | | ✓ |
+| **Approve** or **Discard** any draft | ✓ | |
+| **Withdraw** your own draft, or resubmit it | | ✓ |
+
+A submitted draft never changes the live mood until an admin approves it, and
+nobody can replace or withdraw someone else's draft. Home Assistant can't hide a
+sidebar entry from chosen users, so everyone sees **BB-8 Moods**; users can hide
+it from their own sidebar in their profile.
 
 On a phone the panel shows the list, the virtual BB-8 and **Try on BB-8**. The
 mood JSON format is described in
@@ -309,8 +326,11 @@ Please report results in an issue, with the firmware version from the
 
 ### Mood designer checklist
 
-- [ ] **BB-8 Moods** appears in the sidebar for admins only, and **Visit** on the
+- [ ] **BB-8 Moods** appears in the sidebar for every user, and **Visit** on the
       BB-8 device page opens it.
+- [ ] As a non-admin user, **Submit for approval** sends your edit as a draft
+      marked *yours*; an admin sees it *by* your name and can approve it.
+      Save, Delete and Approve aren't offered to you.
 - [ ] Dragging a clip from the palette onto its track adds it where you drop it;
       clicking a palette item adds it at the end of its track.
 - [ ] Clips move by dragging and resize by their edges, snapping to 50 ms, and

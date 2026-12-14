@@ -4,6 +4,22 @@ All notable changes to this integration are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.1-dev.3] - 2026-12-14
+
+### Changed
+
+- **The mood designer is open to every user.** Anyone can browse, edit on
+  screen, watch the virtual BB-8 and use **Try on BB-8**. Non-admins **Submit
+  for approval** instead of saving: their version waits under Drafts, marked
+  with their name, until an admin approves or discards it. They can withdraw or
+  resubmit their own drafts. Saving, deleting, resetting and approving stay
+  admin only, enforced by the server.
+- A draft is never replaced by someone else's draft of the same name, including
+  the agent's; the later one is asked to choose another name.
+- The agent actions `discard_draft`, `play_mood` and `preview_mood` only use the
+  agent's own drafts. A person's submission can't be discarded or played by
+  name through them; it waits for an admin in the designer.
+
 ## [0.2.1-dev.2] - 2026-12-14
 
 ### Added
