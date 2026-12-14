@@ -4,8 +4,9 @@
 
 import {
   MAX_MOOD_MS, MAX_VARIANTS, PALETTE, SNAP_MS, TRACKS, clipEnd, clipLabel,
-  clipLatestEnd, clipStart, clone, css, freeStart, highest, lowest, moodEnd, neighbours,
-  playedEnd, playedTimes, repeatPasses, shifted, snap, sortClips, sourceTime, toRgb,
+  clipStart, clone, css, freeStart, highest, lowest, moodEnd, neighbours,
+  clipCopies, playedEnd, playedTimes, repeatPasses, shifted, snap, sortClips,
+  sourceTimeOnTrack, toRgb,
 } from "./mood.js";
 import { clampScale, fitScale, grabMode, rulerTicks, zoomScroll } from "./zoom.js";
 
@@ -60,10 +61,12 @@ const template = `
   .clip.motion { background: var(--bb8-motion, #e8772e); }
   .clip.aim { background: var(--bb8-aim, #4a8fd9); }
   .clip.selected { outline: 2px solid var(--primary-text-color); outline-offset: 1px; z-index: 1; }
-  .clip .tail {
-    position: absolute; top: 0; bottom: 0;
-    background: repeating-linear-gradient(135deg, rgba(255,255,255,0.45) 0 4px, transparent 4px 8px);
+  /* A random length's span, under its clip: the clip ends somewhere along it. */
+  .range {
+    position: absolute; top: 36px; height: 3px; pointer-events: none; border-radius: 2px;
+    background: repeating-linear-gradient(90deg, var(--secondary-text-color) 0 3px, transparent 3px 6px);
   }
+  .range.ghost { opacity: 0.4; }
   .clip.edge-cursor { cursor: ew-resize; }
   .clip.ghost { opacity: 0.4; pointer-events: none; border-style: dashed; }
   .repeat .pass { position: absolute; top: 0; bottom: 0; border-left: 1px dashed var(--primary-color); }
@@ -92,7 +95,7 @@ const template = `
 </div>
 <div class="palette" aria-label="Clips to add: drag onto a track, or click to add at the end"></div>
 <div class="scroller"><div class="rows"></div></div>
-<div class="hint">Ctrl + scroll or pinch to zoom (\\ fits). Drag the ruler to scrub, a clip to move it, an edge to resize. Arrow keys move the selected clip 50 ms (Shift resizes); Delete removes it. Faded clips are repeats: edit the first pass.</div>
+<div class="hint">Ctrl + scroll or pinch to zoom (\\ fits). Drag the ruler to scrub, a clip to move it, an edge to resize. Arrow keys move the selected clip 50 ms (Shift resizes); Delete removes it. Faded clips are repeats: edit the first pass. Clips show this preview's random lengths (dotted: where they can end); Reshuffle draws again.</div>
 `;
 
 export class BB8Timeline extends HTMLElement {
@@ -110,6 +113,8 @@ export class BB8Timeline extends HTMLElement {
     this._playhead = 0;
     this._zoomScale = 0.2; // lane px per mood ms
     this._wheel = null; // zoom gathered from wheel events until the next frame
+    this._clipDrag = false;
+    this._renderAfterDrag = false;
     this._played = null; // { variant, passes, scale } from the last preview
     this._dragging = null; // palette item being dragged in
     this._buildPalette($(".palette"));
@@ -159,10 +164,15 @@ export class BB8Timeline extends HTMLElement {
 
   // What the last preview played: passes per repeat section and the BB-8's time stretch.
   // Re-renders only when the passes change, so a preview landing mid-drag keeps the drag.
+  // `clips` says where each clip copy played and belongs to the `mood` object previewed;
+  // an edited mood falls back to its shortest lengths until its own preview arrives.
   set played(played) {
-    const before = JSON.stringify(this._played);
+    const key = (value) => JSON.stringify(value && { ...value, mood: undefined });
+    const changed = key(played) !== key(this._played) || played?.mood !== this._played?.mood;
     this._played = played;
-    if (JSON.stringify(played) !== before) this._render();
+    // Redrawing replaces the clip being dragged, so a preview landing mid-drag waits.
+    if (changed && this._clipDrag) this._renderAfterDrag = true;
+    else if (changed) this._render();
     else this.playhead = this._playhead;
   }
 
@@ -180,6 +190,12 @@ export class BB8Timeline extends HTMLElement {
   _passes() {
     const played = this._played?.variant === this._variant ? this._played.passes : null;
     return repeatPasses(this._current(), played);
+  }
+
+  _placements() {
+    const played = this._played;
+    if (played?.variant !== this._variant || played.mood !== this._mood) return null;
+    return played.clips ?? null;
   }
 
   _scale() { return this._zoomScale; }
@@ -235,7 +251,8 @@ export class BB8Timeline extends HTMLElement {
   fit() { this._fit(); }
 
   _fit() {
-    const end = Math.max(1000, playedEnd(this._current(), this._passes()) + 300);
+    const end = Math.max(1000,
+      playedEnd(this._current(), this._passes(), this._placements()) + 300);
     const room = this._scroller.clientWidth - LABEL_WIDTH - 16;
     this._zoomScale = fitScale(end, room);
     this._render();
@@ -353,10 +370,12 @@ export class BB8Timeline extends HTMLElement {
     }));
     const scale = this._scale();
     const passes = this._passes();
-    const width = Math.ceil((Math.max(5000, playedEnd(variant, passes) + 2000)) * scale);
+    const placements = this._placements();
+    const end = playedEnd(variant, passes, placements);
+    const width = Math.ceil((Math.max(5000, end + 2000)) * scale);
     const rows = [this._ruler(width, scale), this._repeatRow(variant, passes, width, scale)];
     for (const { key, label } of TRACKS) {
-      rows.push(this._track(key, label, variant, passes, width, scale));
+      rows.push(this._track(key, label, variant, passes, placements, width, scale));
     }
     const playhead = document.createElement("div");
     playhead.className = "playhead";
@@ -439,7 +458,7 @@ export class BB8Timeline extends HTMLElement {
     return row;
   }
 
-  _track(key, label, variant, passes, width, scale) {
+  _track(key, label, variant, passes, placements, width, scale) {
     const [row, lane] = this._row(key, label, width);
     lane.dataset.track = key;
     lane.addEventListener("dragover", (event) => {
@@ -453,7 +472,7 @@ export class BB8Timeline extends HTMLElement {
       if (this._dragging?.track !== key) return;
       event.preventDefault();
       const ms = (event.clientX - lane.getBoundingClientRect().left) / scale;
-      this._insert(this._dragging, sourceTime(variant, passes, ms));
+      this._insert(this._dragging, sourceTimeOnTrack(variant, passes, placements, key, ms));
       this._dragging = null;
     });
     lane.addEventListener("pointerdown", (event) => {
@@ -461,52 +480,62 @@ export class BB8Timeline extends HTMLElement {
     });
     let previous = [0, 0, 0];
     variant[key].forEach((clip, index) => {
-      const [first, ...later] = playedTimes(variant, passes, clipStart(clip));
+      const [first, ...later] = clipCopies(variant, passes, placements, key, index);
       lane.append(this._clip(key, clip, index, scale, previous, first));
-      for (const at of later) {
-        const ghost = this._clipBlock(key, clip, scale, previous, at);
+      const firstRange = this._lengthRange(clip, first, scale);
+      if (firstRange) lane.append(firstRange);
+      for (const copy of later) {
+        const ghost = this._clipBlock(key, clip, scale, previous, copy);
         ghost.classList.add("ghost");
         ghost.tabIndex = -1;
         ghost.setAttribute("aria-hidden", "true");
         lane.append(ghost);
+        const range = this._lengthRange(clip, copy, scale);
+        if (range) lane.append(Object.assign(range, { className: "range ghost" }));
       }
       if (key === "main") previous = toRgb(clip.color);
     });
     return row;
   }
 
-  _clip(track, clip, index, scale, previousRgb, at) {
-    const block = this._clipBlock(track, clip, scale, previousRgb, at);
+  _clip(track, clip, index, scale, previousRgb, copy) {
+    const block = this._clipBlock(track, clip, scale, previousRgb, copy);
     block.dataset.track = track;
     block.dataset.index = String(index);
-    this._dragBehaviour(block, track, index, scale, at);
+    this._dragBehaviour(block, track, index, scale, copy);
     block.addEventListener("keydown", (event) => this._key(event, track, index));
     return block;
   }
 
-  // A clip drawn at played time `at` (its source start plus any repeats before it).
-  _clipBlock(track, clip, scale, previousRgb, at) {
+  // One copy of a clip where it played, as long as it lasted this run.
+  _clipBlock(track, clip, scale, previousRgb, copy) {
     const block = document.createElement("button");
     block.type = "button";
     block.className = `clip ${track}`;
     const start = clipStart(clip);
-    const minWidth = lowest(clip.duration) * scale;
-    block.style.left = `${at * scale}px`;
-    block.style.width = `${Math.max(6, (clipLatestEnd(clip) - start) * scale)}px`;
+    const longest = highest(clip.duration);
+    block.style.left = `${copy.start * scale}px`;
+    block.style.width = `${Math.max(6, copy.duration * scale)}px`;
     block.textContent = clipLabel(track, clip);
-    block.title = `${clipLabel(track, clip)}: ${start} ms for ${lowest(clip.duration)}` +
-      `${highest(clip.duration) !== lowest(clip.duration) ? `–${highest(clip.duration)}` : ""} ms`;
+    const range = longest !== lowest(clip.duration) ? `–${longest}` : "";
+    block.title = `${clipLabel(track, clip)}: starts at ${start} ms in the mood, lasts ` +
+      `${lowest(clip.duration)}${range} ms${range ? ` (${copy.duration} ms this time)` : ""}`;
     if (track === "main") this._paintMain(block, clip, previousRgb);
     if (track === "aim") block.style.opacity = String(0.45 + 0.55 * (lowest(clip.brightness) / 255));
-    const spread = (clipLatestEnd(clip) - clipEnd(clip)) * scale;
-    if (spread > 0) {
-      const tail = document.createElement("span");
-      tail.className = "tail";
-      tail.style.left = `${minWidth}px`;
-      tail.style.width = `${spread}px`;
-      block.append(tail);
-    }
     return block;
+  }
+
+  // Where a random-length clip could end: from its shortest to its longest length.
+  _lengthRange(clip, copy, scale) {
+    const shortest = lowest(clip.duration);
+    const longest = highest(clip.duration);
+    if (longest === shortest) return null;
+    const range = document.createElement("span");
+    range.className = "range";
+    range.style.left = `${(copy.start + shortest) * scale}px`;
+    range.style.width = `${(longest - shortest) * scale}px`;
+    range.title = `Ends somewhere here: lasts ${shortest}–${longest} ms`;
+    return range;
   }
 
   // Main-light clips show their light: fades as gradients, flashes and pulses as stripes.
@@ -545,11 +574,10 @@ export class BB8Timeline extends HTMLElement {
     block.style.textShadow = "0 0 3px #000, 0 1px 2px #000";
   }
 
-  _dragBehaviour(block, track, index, scale, at) {
+  _dragBehaviour(block, track, index, scale, { start: at, duration: drawn }) {
     const edgeAt = (event) => {
       const box = block.getBoundingClientRect();
-      return grabMode({ x: event.clientX - box.left, width: box.width,
-        endPx: lowest(this._current()[track][index].duration) * scale });
+      return grabMode({ x: event.clientX - box.left, width: box.width, endPx: drawn * scale });
     };
     block.addEventListener("pointermove", (event) => {
       if (!block.hasPointerCapture(event.pointerId)) {
@@ -569,6 +597,7 @@ export class BB8Timeline extends HTMLElement {
       const originX = event.clientX;
       let delta = 0;
       block.setPointerCapture(event.pointerId);
+      this._clipDrag = true;
       this._send("select", { type: "clip", track, index });
       const move = (moveEvent) => {
         const ms = snap(Math.abs((moveEvent.clientX - originX) / scale)) *
@@ -578,18 +607,22 @@ export class BB8Timeline extends HTMLElement {
           block.style.left = `${(at + delta) * scale}px`;
         } else if (mode === "end") {
           delta = Math.max(-duration, Math.min(room.after - start - duration, ms));
-          block.style.width = `${Math.max(6, (duration + delta) * scale)}px`;
+          block.style.width = `${Math.max(6, (drawn + delta) * scale)}px`;
         } else {
           delta = Math.max(room.before - start, Math.min(duration, ms));
           block.style.left = `${(at + delta) * scale}px`;
-          block.style.width = `${Math.max(6, (duration - delta) * scale)}px`;
+          block.style.width = `${Math.max(6, (drawn - delta) * scale)}px`;
         }
       };
       const up = () => {
         block.removeEventListener("pointermove", move);
         block.removeEventListener("pointerup", up);
         block.removeEventListener("pointercancel", up);
+        this._clipDrag = false;
+        const waiting = this._renderAfterDrag;
+        this._renderAfterDrag = false;
         if (delta !== 0) this._apply(track, index, mode, delta);
+        else if (waiting) this._render();
       };
       block.addEventListener("pointermove", move);
       block.addEventListener("pointerup", up);

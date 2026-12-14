@@ -326,6 +326,7 @@ class BB8MoodDesigner extends HTMLElement {
       this._preview.error = "";
       this._timeline.played = {
         variant: result.variant, passes: result.repeat_passes, scale: result.time_scale,
+        clips: result.clips, mood, // where each clip played, for this exact mood
       };
       if (this._fitOnPreview) {
         this._fitOnPreview = false;
