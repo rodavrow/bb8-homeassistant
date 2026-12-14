@@ -4,6 +4,22 @@ All notable changes to this integration are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.1-dev.2] - 2026-12-14
+
+### Added
+
+- **Timeline zoom like a video editor.** Ctrl + scroll or a trackpad pinch
+  zooms smoothly around the pointer; the − and + buttons and keys zoom around
+  the middle of the view, and \\ fits the whole mood. Drag along the ruler to
+  scrub the preview.
+
+### Fixed
+
+- The timeline ruler shows real seconds, so it agrees with the preview when a
+  BB-8's movement scale slows moods down.
+- Short clips (such as instant colour changes) move wherever you grab them;
+  grabbing one used to resize it instead.
+
 ## [0.2.1-dev.1] - 2026-12-14
 
 ### Fixed
