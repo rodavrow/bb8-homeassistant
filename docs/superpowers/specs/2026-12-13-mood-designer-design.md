@@ -105,6 +105,19 @@ that without a code release.
 - **Ranges:** any numeric parameter may be a number or `{"min": a, "max": b}`, drawn once per run
   (as today's `(lo, hi)` ranges). `start` and `duration` may be ranges too; a later clip on the
   same track then shifts with the earlier one (clips keep their order and gaps).
+- **Links** (added in 0.2.1-dev.5): a clip may start after another clip in the same variant
+  ends, on any track. Give the first clip an `"id"` (`^[a-z0-9_]{1,30}$`, unique in the
+  variant) and the later one `"after": "<that id>"`; its `start` is then the gap after the
+  anchor ends (a fixed number, 0 or more). Each run, it starts when the anchor actually ends,
+  however long its random duration drew; later clips on the follower's own track shift with
+  it, as for any random length. Chains are allowed, loops are refused. Both clips must be in
+  the same repeat section or both outside one, and each pass follows the same pass. Checks
+  use the shortest lengths, so the follower must not run into the next clip on its track
+  even then. Example:
+  `{"id": "spin", "start": 0, "duration": {"min": 400, "max": 900}, "type": "turn", "turn": 360}`
+  on motion, then `{"after": "spin", "start": 100, "duration": 300, "type": "color",
+  "color": "green", "transition": "flash", "count": 2}` on main: the flash comes 0.1 s after
+  the spin, whatever its length.
 - **Mirror:** a variant may set `"mirror": true`: each run flips all turn offsets left/right
   together, replacing `Repeat(mirror=True)`.
 - **Repeat sections:** a variant may list `"repeats": [{"from": ms, "to": ms, "count": n,
