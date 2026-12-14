@@ -16,6 +16,9 @@ All notable changes to this integration are documented here. The format follows
   admin only, enforced by the server.
 - A draft is never replaced by someone else's draft of the same name, including
   the agent's; the later one is asked to choose another name.
+- The agent actions `discard_draft`, `play_mood` and `preview_mood` only use the
+  agent's own drafts. A person's submission can't be discarded or played by
+  name through them; it waits for an admin in the designer.
 
 ## [0.2.1-dev.2] - 2026-12-14
 

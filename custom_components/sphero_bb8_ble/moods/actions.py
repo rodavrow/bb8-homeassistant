@@ -79,9 +79,16 @@ class MoodActions:
         self._resolve = resolve
         self._seed_factory = seed_factory
 
+    # Any Home Assistant user can call these actions, so they touch only the agent's own
+    # drafts: people's submissions wait for an admin in the panel.
+    def _agent_draft(self, name: str) -> Mood | None:
+        if self._library.draft_author(name) != "agent":
+            return None
+        return self._library.get_draft(name)
+
     def _by_name(self, name: str) -> Mood:
         """The agent's draft of ``name`` if it has one, else the live mood."""
-        mood = self._library.get_draft(name) or self._library.get(name)
+        mood = self._agent_draft(name) or self._library.get(name)
         if mood is None:
             raise MoodError("name", f"there is no mood or draft called '{name}'")
         return mood
@@ -142,7 +149,13 @@ class MoodActions:
         return {"name": mood.name, **summary}
 
     def discard_draft(self, data: Mapping[str, Any]) -> None:
-        self._library.discard(str(data["name"]))
+        """Discard one of the agent's drafts; a person's submission is an admin's to judge."""
+        name = str(data["name"])
+        if self._library.get_draft(name) is not None and self._agent_draft(name) is None:
+            raise MoodError(
+                "name", f"'{name}' was submitted by a person; only an admin can discard it"
+            )
+        self._library.discard(name)
 
     async def play_mood(self, data: Mapping[str, Any]) -> None:
         """Play a mood once on the target BB-8 without saving it."""

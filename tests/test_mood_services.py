@@ -116,5 +116,28 @@ class ActionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.library.drafts(), [])
 
 
+    def submitted(self, mood: dict[str, Any] = WAVE) -> None:
+        sam = library_module.Submitter("u1", "Sam")
+        self.library.draft(model.parse_mood(mood), "user", sam)
+
+    def test_regression_discard_action_leaves_peoples_drafts_alone(self) -> None:
+        # Actions are open to any Home Assistant user, so this was a way round the panel's
+        # "only your own draft" rule.
+        self.submitted()
+        with self.assertRaises(model.MoodError):
+            self.actions.discard_draft({"name": "wave"})
+        self.assertIsNotNone(self.library.get_draft("wave"))
+
+    def test_regression_by_name_plays_the_live_mood_not_an_unapproved_one(self) -> None:
+        # play_mood and preview_mood by name must not run a person's unapproved draft.
+        self.submitted({**WAVE, "name": "happy", "description": "Unapproved."})
+        self.assertIs(self.actions._by_name("happy"), self.library.get("happy"))
+
+    def test_by_name_skips_a_persons_draft_with_no_live_mood(self) -> None:
+        self.submitted()
+        with self.assertRaises(model.MoodError):
+            self.actions._by_name("wave")
+
+
 if __name__ == "__main__":
     unittest.main()

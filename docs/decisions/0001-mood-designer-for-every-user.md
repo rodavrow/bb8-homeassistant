@@ -39,4 +39,6 @@ and only admins may subscribe to integration events such as
 - Any user can move a BB-8 with **Try on BB-8**. They could already do so with its
   entities and actions.
 - The agent can no longer replace a user's draft of the same name: it is told to choose
-  another name. The agent's `discard_draft` action can still discard any draft.
+  another name.
+- The agent actions (`discard_draft`, `play_mood`, `preview_mood`) are open to any user, so
+  they only use the agent's own drafts; otherwise they would bypass the panel's rules.

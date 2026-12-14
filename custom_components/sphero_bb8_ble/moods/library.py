@@ -213,6 +213,10 @@ class MoodLibrary:
         entry = self._drafts.get(name)
         return None if entry is None else entry.mood
 
+    def draft_author(self, name: str) -> Author | None:
+        entry = self._drafts.get(name)
+        return None if entry is None else entry.author
+
     def draft_submitter(self, name: str) -> Submitter | None:
         entry = self._drafts.get(name)
         return None if entry is None else entry.submitter
