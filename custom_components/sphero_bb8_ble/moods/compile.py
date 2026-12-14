@@ -85,6 +85,17 @@ class PlanWarning:
 
 
 @dataclass(frozen=True, slots=True)
+class Placement:
+    """Where one copy of a clip plays this run, in mood time (before movement scale and
+    any limit cuts): random lengths push later clips on the same track along."""
+
+    track: Track
+    clip: int
+    start: int
+    duration: int
+
+
+@dataclass(frozen=True, slots=True)
 class Plan:
     variant: int
     seed: int
@@ -94,6 +105,7 @@ class Plan:
     warnings: tuple[PlanWarning, ...]
     # How many times each repeat section of the chosen variant plays this run.
     repeat_passes: tuple[int, ...] = ()
+    placements: tuple[Placement, ...] = ()
 
 
 @dataclass(slots=True)
@@ -361,4 +373,8 @@ def compile_mood(
         lights=tuple(lights),
         warnings=tuple(sorted(limiter.warnings, key=lambda w: w.time_ms)),
         repeat_passes=tuple(passes),
+        placements=tuple(
+            Placement(item.track, item.index, round(item.start), round(item.duration))
+            for placed in tracks.values() for item in placed
+        ),
     )

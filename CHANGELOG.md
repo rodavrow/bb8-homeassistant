@@ -4,6 +4,15 @@ All notable changes to this integration are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.1-dev.4] - 2026-12-14
+
+### Changed
+
+- **The timeline shows what this preview plays.** Clips with a random length
+  are drawn as long as they lasted this time, and later clips on the same track
+  sit where they actually start; a dotted line under a clip shows where its
+  length can end. **Reshuffle** draws again and the clips move to match.
+
 ## [0.2.1-dev.3] - 2026-12-14
 
 ### Changed

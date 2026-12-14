@@ -223,14 +223,46 @@ export function sourceTime(variant, passes, ms) {
   return ms - shift;
 }
 
-export function playedEnd(variant, passes) {
+// Where each copy of a clip plays: as the preview placed it (random lengths push later
+// clips on the same track along), else from repeats alone with every length at its shortest.
+export function clipCopies(variant, passes, placements, track, index) {
+  const own = (placements ?? []).filter((p) => p.track === track && p.clip === index)
+    .sort((a, b) => a.start - b.start);
+  if (own.length) return own.map(({ start, duration }) => ({ start, duration }));
+  const clip = variant[track][index];
+  return playedTimes(variant, passes, clipStart(clip))
+    .map((start) => ({ start, duration: lowest(clip.duration) }));
+}
+
+// Room for every copy at the longest its random length allows.
+export function playedEnd(variant, passes, placements = null) {
   let end = 0;
   for (const { key } of TRACKS) {
-    for (const clip of variant[key]) {
-      const start = clipStart(clip);
-      const last = playedTimes(variant, passes, start).at(-1);
-      end = Math.max(end, last + clipLatestEnd(clip) - start);
-    }
+    variant[key].forEach((clip, index) => {
+      for (const copy of clipCopies(variant, passes, placements, key, index)) {
+        end = Math.max(end, copy.start + highest(clip.duration));
+      }
+    });
   }
   return end;
+}
+
+// The source time under played time `ms` on one track: undo the push from random lengths
+// before it (measured from the copy that starts last at or before `ms`), then the repeats.
+export function sourceTimeOnTrack(variant, passes, placements, track, ms) {
+  let before = null;
+  variant[track].forEach((clip, index) => {
+    const unpushed = playedTimes(variant, passes, clipStart(clip));
+    clipCopies(variant, passes, placements, track, index).forEach((copy, pass) => {
+      if (copy.start <= ms && (!before || copy.start > before.copy.start)) {
+        before = { copy, at: unpushed[pass] ?? unpushed.at(-1), shortest: lowest(clip.duration) };
+      }
+    });
+  });
+  if (!before) return sourceTime(variant, passes, ms);
+  const into = ms - before.copy.start;
+  const unpushed = into < before.copy.duration
+    ? before.at + Math.min(into, before.shortest)
+    : before.at + before.shortest + (into - before.copy.duration);
+  return sourceTime(variant, passes, unpushed);
 }

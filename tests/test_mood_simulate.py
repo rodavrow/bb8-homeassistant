@@ -81,6 +81,29 @@ class PreviewTests(unittest.TestCase):
         self.assertEqual(big["repeat_passes"], [4])  # round(3 * 1.3)
         self.assertEqual(big["duration_ms"], 1200)
 
+    def test_preview_reports_where_each_clip_played(self) -> None:
+        # A random-length turn pushes the next motion clip along; the light doesn't move.
+        m = mood({"motion": [{"start": 0, "duration": {"min": 200, "max": 600}, "type": "turn",
+                              "turn": 10},
+                             {"start": 300, "duration": 100, "type": "turn", "turn": -10}],
+                  "main": [{"start": 300, "duration": 100, "type": "color", "color": "red"}],
+                  "repeats": [{"from": 300, "to": 400, "count": 2}]})
+        clips = preview(m, frames=True)["clips"]
+        motion = [c for c in clips if c["track"] == "motion"]
+        drawn = motion[0]["duration"]
+        self.assertTrue(200 <= drawn <= 600)
+        self.assertEqual(motion, [
+            {"track": "motion", "clip": 0, "start": 0, "duration": drawn},
+            {"track": "motion", "clip": 1, "start": 300 + drawn - 200, "duration": 100},
+            {"track": "motion", "clip": 1, "start": 400 + drawn - 200, "duration": 100},
+        ])
+        self.assertEqual([(c["start"], c["duration"]) for c in clips if c["track"] == "main"],
+                         [(300, 100), (400, 100)])
+
+    def test_preview_summary_leaves_clips_out(self) -> None:
+        m = mood({"main": [{"start": 0, "duration": 200, "type": "color", "color": "red"}]})
+        self.assertNotIn("clips", preview(m))
+
     def test_preview_reports_time_scale(self) -> None:
         m = mood({"motion": [{"start": 0, "duration": 300, "type": "turn", "turn": 10}]})
         self.assertEqual(preview(m)["time_scale"], 1.0)
