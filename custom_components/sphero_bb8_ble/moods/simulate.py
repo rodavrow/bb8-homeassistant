@@ -131,6 +131,10 @@ def preview(
             for w in plan.warnings
         ],
         "commands_per_second_peak": _peak_per_second(sent),
+        # For drawing the timeline as played: passes per repeat section, and the stretch
+        # the BB-8's movement scale puts on every time.
+        "repeat_passes": list(plan.repeat_passes),
+        "time_scale": limits.movement_scale,
     }
     if frames:
         result["frames"] = [

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import unittest
+from dataclasses import replace
 from typing import Any
 
 from fakes import load
@@ -70,6 +71,21 @@ class PreviewTests(unittest.TestCase):
         self.assertAlmostEqual(result["path_length_cm"], 36 * 0.8 * 2, delta=1.0)
         self.assertAlmostEqual(result["max_distance_cm"], 36 * 0.8 * 2, delta=1.0)
         self.assertEqual(result["commands_per_second_peak"], 1)
+
+    def test_preview_reports_repeat_passes_as_played(self) -> None:
+        # The timeline draws the passes the preview played, so the two last as long.
+        m = mood({"motion": [{"start": 0, "duration": 300, "type": "turn", "turn": 10}],
+                  "repeats": [{"from": 0, "to": 300, "count": 3}]})
+        self.assertEqual(preview(m)["repeat_passes"], [3])
+        big = preview(m, intensity=compiler.Intensity.BIG)
+        self.assertEqual(big["repeat_passes"], [4])  # round(3 * 1.3)
+        self.assertEqual(big["duration_ms"], 1200)
+
+    def test_preview_reports_time_scale(self) -> None:
+        m = mood({"motion": [{"start": 0, "duration": 300, "type": "turn", "turn": 10}]})
+        self.assertEqual(preview(m)["time_scale"], 1.0)
+        slower = replace(motion.LIMITS[Mode.FLOOR], movement_scale=2.0)
+        self.assertEqual(preview(m, limits=slower)["time_scale"], 2.0)
 
     def test_preview_frames_only_when_asked(self) -> None:
         m = mood({"main": [{"start": 0, "duration": 200, "type": "color", "color": "red"}]})

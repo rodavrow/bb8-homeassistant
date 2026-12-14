@@ -92,6 +92,8 @@ class Plan:
     motion: tuple[PlannedMotion, ...]
     lights: tuple[PlannedLight, ...]
     warnings: tuple[PlanWarning, ...]
+    # How many times each repeat section of the chosen variant plays this run.
+    repeat_passes: tuple[int, ...] = ()
 
 
 @dataclass(slots=True)
@@ -358,4 +360,5 @@ def compile_mood(
         motion=tuple(motion),
         lights=tuple(lights),
         warnings=tuple(sorted(limiter.warnings, key=lambda w: w.time_ms)),
+        repeat_passes=tuple(passes),
     )
