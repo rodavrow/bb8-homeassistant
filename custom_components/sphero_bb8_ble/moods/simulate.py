@@ -137,6 +137,11 @@ def preview(
         "time_scale": limits.movement_scale,
     }
     if frames:
+        # Only the panel asks for frames; it also draws each clip where it played.
+        result["clips"] = [
+            {"track": p.track, "clip": p.clip, "start": p.start, "duration": p.duration}
+            for p in plan.placements
+        ]
         result["frames"] = [
             {"t": f.t, "x_cm": f.x_cm, "y_cm": f.y_cm, "heading": f.heading,
              "main_rgb": list(f.main_rgb), "aim": f.aim}
