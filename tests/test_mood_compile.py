@@ -274,3 +274,41 @@ class ExtremeMoodTests(unittest.TestCase):
             cut = {w.clip for w in plan.warnings
                    if w.track == track and w.message == "cut by run-time limit"}
             self.assertTrue(set(range(10, 100)) <= cut, track)
+
+
+class LinkTests(unittest.TestCase):
+    """A linked clip waits for its anchor (on any track) however long the anchor runs."""
+
+    def test_light_waits_for_a_random_roll(self) -> None:
+        m = mood({"motion": [roll(0, {"min": 400, "max": 800}, id="spin")],
+                  "main": [colour(100, 300, after="spin")]})
+        for seed in range(20):
+            plan = compile_(m, seed=seed)
+            self.assertEqual(plan.lights[0].start, plan.motion[0].end + 100, seed)
+
+    def test_clips_after_a_linked_clip_move_with_it(self) -> None:
+        m = mood({"motion": [roll(0, {"min": 400, "max": 800}, id="spin")],
+                  "main": [colour(0, 300, after="spin"), colour(900, 100, "blue")]})
+        for seed in range(20):
+            plan = compile_(m, seed=seed)
+            linked_light, later = plan.lights
+            self.assertEqual(later.start - linked_light.start, 900 - 400, seed)
+
+    def test_linked_clip_never_starts_before_its_track_frees_up(self) -> None:
+        # The light before it ran long too: the linked light waits for both.
+        m = mood({"motion": [roll(0, {"min": 100, "max": 200}, id="spin")],
+                  "main": [colour(0, {"min": 100, "max": 900}, "red"),
+                           colour(0, 100, after="spin")]})
+        for seed in range(20):
+            first, second = compile_(m, seed=seed).lights
+            self.assertGreaterEqual(second.start, first.end, seed)
+            self.assertGreaterEqual(second.start, compile_(m, seed=seed).motion[0].end, seed)
+
+    def test_link_in_a_repeat_follows_the_same_pass(self) -> None:
+        m = mood({"motion": [turn(0, {"min": 100, "max": 300}, 10) | {"id": "nod"}],
+                  "main": [colour(0, 100, after="nod")],
+                  "repeats": [{"from": 0, "to": 400, "count": 3}]})
+        for seed in range(10):
+            plan = compile_(m, seed=seed)
+            for nod, light in zip(plan.motion, plan.lights, strict=True):
+                self.assertEqual(light.start, nod.end, seed)

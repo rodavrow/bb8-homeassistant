@@ -283,3 +283,88 @@ class ValidationTests(RejectsMixin):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def linked(**variant: Any) -> dict[str, Any]:
+    """A mood whose only variant is ``variant``."""
+    return valid_mood(variants=[variant])
+
+
+SPIN = {"id": "spin", "start": 0, "duration": {"min": 400, "max": 800}, "type": "roll",
+        "turn": 0, "speed": 0.5}
+
+
+def light_after(anchor: str = "spin", gap: int = 100, **more: Any) -> dict[str, Any]:
+    return {"after": anchor, "start": gap, "duration": 300, "type": "color", "color": "green",
+            **more}
+
+
+class LinkTests(unittest.TestCase):
+    """A clip can start after another clip (on any track) ends, plus a gap."""
+
+    def test_linked_clip_starts_after_its_anchors_shortest_end(self) -> None:
+        variant = model.parse_mood(linked(motion=[SPIN], main=[light_after()])).variants[0]
+        light = variant.main[0]
+        self.assertEqual((light.start, light.after, light.gap), (500, "spin", 100))
+        self.assertEqual(variant.motion[0].id, "spin")
+
+    def test_links_round_trip_with_the_gap_as_start(self) -> None:
+        data = linked(motion=[SPIN], main=[light_after()])
+        out = model.mood_to_dict(model.parse_mood(data))["variants"][0]
+        self.assertEqual((out["motion"][0]["id"], out["main"][0]["after"], out["main"][0]["start"]),
+                         ("spin", "spin", 100))
+        self.assertNotIn("after", out["motion"][0])
+        self.assertNotIn("id", out["main"][0])
+        self.assertEqual(model.parse_mood(model.mood_to_dict(model.parse_mood(data))),
+                         model.parse_mood(data))
+
+    def test_links_chain_across_tracks(self) -> None:
+        aim = {"after": "glow", "start": 0, "duration": 100, "type": "level", "brightness": 255}
+        variant = model.parse_mood(linked(
+            motion=[SPIN], main=[light_after(id="glow")], aim=[aim])).variants[0]
+        self.assertEqual(variant.aim[0].start, 800)  # 0 + 400 + 100 + 300
+
+    def assert_refused(self, data: dict[str, Any], path: str, words: str) -> None:
+        with self.assertRaises(model.MoodError) as caught:
+            model.parse_mood(data)
+        self.assertEqual(caught.exception.path, path)
+        self.assertIn(words, str(caught.exception))
+
+    def test_unknown_anchor_is_refused(self) -> None:
+        self.assert_refused(linked(motion=[SPIN], main=[light_after("nope")]),
+                            "variants[0].main[0].after", "no clip called 'nope'")
+
+    def test_duplicate_ids_are_refused(self) -> None:
+        self.assert_refused(linked(motion=[SPIN], main=[light_after(id="spin")]),
+                            "variants[0].main[0].id", "already used")
+
+    def test_bad_id_is_refused(self) -> None:
+        self.assert_refused(linked(motion=[{**SPIN, "id": "Big Spin"}]),
+                            "variants[0].motion[0].id", "lowercase")
+
+    def test_a_clip_cannot_follow_itself_or_loop(self) -> None:
+        self.assert_refused(linked(main=[light_after("glow", id="glow")]),
+                            "variants[0].main[0].after", "loop")
+        other = {"id": "b", "after": "a", "start": 0, "duration": 100, "type": "turn", "turn": 5}
+        self.assert_refused(linked(motion=[other], main=[light_after("b", id="a")]),
+                            "variants[0].motion[0].after", "loop")
+
+    def test_gap_cannot_be_negative(self) -> None:
+        self.assert_refused(linked(motion=[SPIN], main=[light_after(gap=-50)]),
+                            "variants[0].main[0].start", "between 0 and 60000")
+
+    def test_linked_clip_overlapping_its_track_says_how_to_fix_it(self) -> None:
+        early = {"start": 400, "duration": 300, "type": "color", "color": "red"}
+        self.assert_refused(linked(motion=[SPIN], main=[early, light_after()]),
+                            "variants[0].main[1].start", "gap")
+
+    def test_link_into_or_out_of_a_repeat_is_refused(self) -> None:
+        repeat = [{"from": 0, "to": 400, "count": 2}]
+        self.assert_refused(linked(motion=[SPIN], main=[light_after()], repeats=repeat),
+                            "variants[0].main[0].after", "same repeat section")
+
+    def test_link_inside_one_repeat_section_is_fine(self) -> None:
+        spin = {**SPIN, "duration": 400}
+        variant = model.parse_mood(linked(motion=[spin], main=[light_after(gap=0)],
+                                          repeats=[{"from": 0, "to": 800, "count": 2}]))
+        self.assertEqual(variant.variants[0].main[0].start, 400)

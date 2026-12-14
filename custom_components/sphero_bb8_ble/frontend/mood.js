@@ -174,10 +174,6 @@ export function neighbours(clips, index) {
   return { before, after };
 }
 
-export function sortClips(clips) {
-  return clips.sort((a, b) => clipStart(a) - clipStart(b));
-}
-
 export function moodEnd(variant) {
   let end = 0;
   for (const { key } of TRACKS) {
@@ -265,4 +261,179 @@ export function sourceTimeOnTrack(variant, passes, placements, track, ms) {
     ? before.at + Math.min(into, before.shortest)
     : before.at + before.shortest + (into - before.copy.duration);
   return sourceTime(variant, passes, unpushed);
+}
+
+// --- links: a clip that starts after another ends ----------------------------------------
+// A clip with `after` starts its `start` ms (the gap) after the clip with that `id` ends,
+// on any track (moods/model.py). Layout works on a resolved copy where every start is the
+// earliest the clip can start; edits go to the mood itself, so a moved linked clip keeps
+// its link and changes its gap.
+
+function clipsWithIds(variant) {
+  const byId = new Map();
+  for (const { key } of TRACKS) {
+    variant[key].forEach((clip, index) => { if (clip.id) byId.set(clip.id, { key, index }); });
+  }
+  return byId;
+}
+
+// A copy with each linked clip at its anchor's shortest end plus its gap (`gap` keeps the
+// gap). Links the server will refuse (missing, looping) are left at their gap.
+export function resolveVariant(variant) {
+  const resolved = clone(variant);
+  const byId = clipsWithIds(variant);
+  const state = new Map(); // "key:index" -> "busy" | "done"
+  const resolve = (key, index) => {
+    const name = `${key}:${index}`;
+    const clip = resolved[key][index];
+    if (!clip.after || state.get(name) === "done") return clip;
+    const anchorAt = byId.get(clip.after);
+    if (!anchorAt || state.get(name) === "busy") return clip;
+    state.set(name, "busy");
+    const anchor = resolve(anchorAt.key, anchorAt.index);
+    const gap = variant[key][index].start;
+    clip.gap = gap;
+    clip.start = clipStart(anchor) + lowest(anchor.duration) + gap;
+    state.set(name, "done");
+    return clip;
+  };
+  for (const { key } of TRACKS) variant[key].forEach((_, index) => resolve(key, index));
+  return resolved;
+}
+
+// Order every track of `variant` (in place) by when its clips play.
+export function sortByPlay(variant) {
+  const resolved = resolveVariant(variant);
+  for (const { key } of TRACKS) {
+    const at = new Map(variant[key].map((clip, index) => [clip, clipStart(resolved[key][index])]));
+    variant[key].sort((a, b) => at.get(a) - at.get(b));
+  }
+  return variant;
+}
+
+// The earliest a clip may move to: a linked clip can't start before its anchor ends.
+export function linkFloor(resolved, track, index) {
+  const clip = resolved[track][index];
+  return clip.after && clip.gap !== undefined ? clipStart(clip) - clip.gap : 0;
+}
+
+// Before a clip's id goes away, its followers stay where they are, unlinked.
+export function unlinkFollowers(variant, id) {
+  const resolved = resolveVariant(variant);
+  for (const { key } of TRACKS) {
+    variant[key].forEach((clip, index) => {
+      if (clip.after !== id) return;
+      clip.start = clipStart(resolved[key][index]);
+      delete clip.after;
+    });
+  }
+  return variant;
+}
+
+export function newClipId(variant, base) {
+  const taken = clipsWithIds(variant);
+  let n = 1;
+  while (taken.has(`${base}_${n}`)) n += 1;
+  return `${base}_${n}`;
+}
+
+// Every clip that starts after `track[index]`, directly or down a chain, as "key:index".
+function followersOf(variant, track, index) {
+  const followers = new Set();
+  const grow = (id) => {
+    for (const { key } of TRACKS) {
+      variant[key].forEach((clip, i) => {
+        const name = `${key}:${i}`;
+        if (clip.after === id && !followers.has(name)) {
+          followers.add(name);
+          if (clip.id) grow(clip.id);
+        }
+      });
+    }
+  };
+  const own = variant[track][index];
+  if (own.id) grow(own.id);
+  return followers;
+}
+
+// Where `track[index]` may move or grow, in a resolved variant (see resolveVariant). Its
+// followers move with it, so they don't block it, and each needs room on its own track.
+export function linkRoom(resolved, track, index) {
+  const moving = followersOf(resolved, track, index);
+  moving.add(`${track}:${index}`);
+  const freeAfter = (key, i) => resolved[key].reduce((after, clip, j) =>
+    moving.has(`${key}:${j}`) || clipStart(clip) < clipStart(resolved[key][i]) ? after
+      : Math.min(after, clipStart(clip)), MAX_MOOD_MS);
+  const own = resolved[track][index];
+  let before = linkFloor(resolved, track, index);
+  resolved[track].forEach((clip, j) => {
+    if (!moving.has(`${track}:${j}`) && clipStart(clip) < clipStart(own)) {
+      before = Math.max(before, clipEnd(clip));
+    }
+  });
+  let after = freeAfter(track, index);
+  for (const name of moving) {
+    const [key, i] = name.split(":");
+    after = Math.min(after, clipEnd(own) + freeAfter(key, Number(i)) - clipEnd(resolved[key][i]));
+  }
+  return { before, after };
+}
+
+// The clips `track[index]` may follow: any but itself and the clips that follow it.
+export function anchorChoices(variant, track, index) {
+  const followers = followersOf(variant, track, index);
+  const choices = [];
+  for (const { key } of TRACKS) {
+    variant[key].forEach((clip, i) => {
+      if ((key === track && i === index) || followers.has(`${key}:${i}`)) return;
+      choices.push({ track: key, index: i, clip });
+    });
+  }
+  return choices;
+}
+
+// Make `track[index]` start after `anchorTrack[anchorIndex]` ends, in place. It keeps its
+// place where it can: the gap is how long after the anchor's shortest end it started.
+export function linkClip(variant, track, index, anchorTrack, anchorIndex) {
+  const resolved = resolveVariant(variant);
+  const anchor = variant[anchorTrack][anchorIndex];
+  if (!anchor.id) anchor.id = newClipId(variant, anchor.type);
+  const anchorEnd = clipStart(resolved[anchorTrack][anchorIndex]) +
+    lowest(resolved[anchorTrack][anchorIndex].duration);
+  const clip = variant[track][index];
+  clip.after = anchor.id;
+  clip.start = Math.max(0, clipStart(resolved[track][index]) - anchorEnd);
+  return variant;
+}
+
+// Give `track[index]` a fixed start again, where it starts now, in place. An anchor that
+// nothing follows any more loses its id.
+export function unlinkClip(variant, track, index) {
+  const resolved = resolveVariant(variant);
+  const clip = variant[track][index];
+  const anchorId = clip.after;
+  clip.start = clipStart(resolved[track][index]);
+  delete clip.after;
+  const stillFollowed = TRACKS.some(({ key }) => variant[key].some((c) => c.after === anchorId));
+  if (!stillFollowed) {
+    for (const { key } of TRACKS) {
+      for (const c of variant[key]) if (c.id === anchorId) delete c.id;
+    }
+  }
+  return variant;
+}
+
+// The first clip, in a resolved variant, that runs into the next clip on its track at
+// their shortest lengths (as the model checks), or null.
+export function firstOverlap(resolved) {
+  for (const { key } of TRACKS) {
+    const order = resolved[key].map((clip, index) => ({ clip, index }))
+      .sort((a, b) => clipStart(a.clip) - clipStart(b.clip));
+    for (let i = 1; i < order.length; i += 1) {
+      if (clipEnd(order[i - 1].clip) > clipStart(order[i].clip)) {
+        return { track: key, index: order[i - 1].index };
+      }
+    }
+  }
+  return null;
 }

@@ -355,7 +355,7 @@
       "fields": {
         "mood": {
           "name": "Mood",
-          "description": "A mood as JSON (schema 1): name, description, tags and variants with motion, main and aim tracks."
+          "description": "A mood as JSON (schema 1): name, description, tags and variants with motion, main and aim tracks. A clip can start after another ends: give that one an \"id\" and this one \"after\": that id, with its \"start\" as the gap in ms."
         },
         "name": {
           "name": "Name",
@@ -397,7 +397,7 @@
       "fields": {
         "mood": {
           "name": "Mood",
-          "description": "A mood as JSON (schema 1): name, description, tags and variants with motion, main and aim tracks."
+          "description": "A mood as JSON (schema 1): name, description, tags and variants with motion, main and aim tracks. A clip can start after another ends: give that one an \"id\" and this one \"after\": that id, with its \"start\" as the gap in ms."
         },
         "device_id": {
           "name": "Device",
@@ -421,7 +421,7 @@
       "fields": {
         "mood": {
           "name": "Mood",
-          "description": "A mood as JSON (schema 1): name, description, tags and variants with motion, main and aim tracks."
+          "description": "A mood as JSON (schema 1): name, description, tags and variants with motion, main and aim tracks. A clip can start after another ends: give that one an \"id\" and this one \"after\": that id, with its \"start\" as the gap in ms."
         },
         "name": {
           "name": "Name",

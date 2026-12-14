@@ -4,6 +4,20 @@ All notable changes to this integration are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.1-dev.5] - 2026-12-14
+
+### Added
+
+- **A clip can start after another one ends.** In the designer, set a clip's
+  **Starts** to *After* another clip, plus a gap, and it waits for that clip to
+  finish however long a random length makes it: a light that comes on after a
+  random spin, for example. A dotted line joins them on the timeline; moving
+  the first clip carries the linked one, and dragging the linked one changes
+  its gap. Links can chain, but not loop, and both clips must be in the same
+  repeat section (or both outside one). In mood JSON the first clip gets an
+  `"id"` and the later one `"after"` with `"start"` as the gap; moods without
+  links are unchanged.
+
 ## [0.2.1-dev.4] - 2026-12-14
 
 ### Changed

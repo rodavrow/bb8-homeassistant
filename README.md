@@ -186,6 +186,10 @@ Home Assistant user can use it; only admins change what BB-8 plays (see
 - **Fine-tune** the selected clip on the right: direction and speed, colour and
   transition (switch, fade, crossfade, flash, pulse), brightness. Tick
   **Random** on a number to have it drawn fresh each time the mood plays.
+- **Start a clip after another.** Set **Starts** to *After* a clip, plus a gap,
+  and it waits for that clip to end, however long a random length makes it. A
+  dotted line joins them on the timeline; moving the first clip carries the
+  linked one along. Both must be in the same repeat section, or both outside one.
 - **Try it.** Pick your BB-8 above the virtual one: the preview then uses its
   limits and current mode (on the charger it explains it will only light up).
   **Try on BB-8** plays exactly what the preview shows; **Reshuffle** draws the

@@ -3,8 +3,8 @@
 // and one preview. Like the timeline, it sends edits up as new copies of the mood.
 
 import {
-  AIM_TRANSITIONS, MAIN_TRANSITIONS, MOOD_COLOURS, MOTION_KINDS, PALETTE, TRACKS, clone,
-  isRange, sortClips, toHex, toRgb,
+  AIM_TRANSITIONS, MAIN_TRANSITIONS, MOOD_COLOURS, MOTION_KINDS, PALETTE, TRACKS, anchorChoices,
+  clipLabel, clone, firstOverlap, isRange, linkClip, resolveVariant, sortByPlay, toHex, toRgb, unlinkClip, unlinkFollowers,
 } from "./mood.js";
 
 const KIND_LABELS = { roll: "Roll", turn: "Turn in place", wiggle: "Wiggle", center_head: "Center head" };
@@ -67,10 +67,17 @@ export class BB8Inspector extends HTMLElement {
     this.dispatchEvent(new CustomEvent(name, { detail, bubbles: true, composed: true }));
   }
 
+  // Like the timeline's: a clip selection follows its clip when links reorder a track.
   _edit(change, label, selection = this._selection) {
     const mood = clone(this._mood);
-    change(mood, mood.variants[this._variant]);
-    for (const { key } of TRACKS) sortClips(mood.variants[this._variant][key]);
+    const variant = mood.variants[this._variant];
+    const picked = selection?.type === "clip" ? variant[selection.track][selection.index] : null;
+    if (change(mood, variant) === false) return;
+    sortByPlay(variant);
+    if (picked) {
+      const index = variant[selection.track].indexOf(picked);
+      selection = index < 0 ? null : { ...selection, index };
+    }
     this._send("edit", { mood, label, selection });
   }
 
@@ -230,16 +237,24 @@ export class BB8Inspector extends HTMLElement {
         MOTION_KINDS.map((kind) => [kind, KIND_LABELS[kind]]), clip.type, (kind) => {
           const defaults = PALETTE.find((item) => item.clip.type === kind).clip;
           this._edit((mood, variant) => {
-            const { start, duration } = variant[track][index];
-            variant[track][index] = { ...clone(defaults), start, duration };
+            // The same clip object, so the selection stays on it; its links stay too.
+            const target = variant[track][index];
+            const { id, after, start, duration } = target;
+            for (const key of Object.keys(target)) delete target[key];
+            Object.assign(target, clone(defaults), id ? { id } : {}, after ? { after } : {},
+              { start, duration });
           }, "Change action");
         },
       )));
     }
     fields.push(
+      this._startsField(track, index, clip),
       // Starts are fixed (planning ruling); later clips shift when an earlier one runs long.
-      this._number("Starts at (ms)", clip.start, { ...time, rangeable: false },
-        set("start", "Move clip")),
+      clip.after
+        ? this._number("Gap after it ends (ms)", clip.start, { ...time, rangeable: false },
+          set("start", "Change gap"))
+        : this._number("Starts at (ms)", clip.start, { ...time, rangeable: false },
+          set("start", "Move clip")),
       this._number("Lasts (ms)", clip.duration, time, set("duration", "Resize clip")),
     );
     if (track === "motion") fields.push(...this._motionFields(clip, set));
@@ -259,9 +274,37 @@ export class BB8Inspector extends HTMLElement {
       fields.push(...this._lightFields(clip, set, AIM_TRANSITIONS, false, setTransition));
     }
     fields.push(this._remove("Remove clip", () => this._edit((mood, variant) => {
+      if (variant[track][index].id) unlinkFollowers(variant, variant[track][index].id);
       variant[track].splice(index, 1);
     }, "Remove clip", null)));
     return fields;
+  }
+
+  // "Starts": at a time, or after another clip in this variant ends.
+  _startsField(track, index, clip) {
+    const variant = this._mood.variants[this._variant];
+    const trackLabel = (key) => TRACKS.find((t) => t.key === key).label.toLowerCase();
+    const choices = anchorChoices(variant, track, index);
+    const options = [["at", "At a time"], ...choices.map((choice) => [
+      `${choice.track}:${choice.index}`,
+      `After ${clipLabel(choice.track, choice.clip)} (${trackLabel(choice.track)})`,
+    ])];
+    const current = clip.after
+      ? choices.find((choice) => choice.clip.id === clip.after) : null;
+    const select = this._select(options, current ? `${current.track}:${current.index}` : "at",
+      (value) => this._edit((mood, copy) => {
+        if (copy[track][index].after) unlinkClip(copy, track, index);
+        if (value === "at") return;
+        const [anchorTrack, anchorIndex] = value.split(":");
+        linkClip(copy, track, index, anchorTrack, Number(anchorIndex));
+        const overlap = firstOverlap(resolveVariant(copy));
+        if (!overlap) return undefined;
+        this._send("notice", { message: "No room to start it there: it would run into the next " +
+          `${trackLabel(overlap.track)} clip. Move that clip later first.` });
+        this._render(); // put the list back
+        return false;
+      }, value === "at" ? "Unlink clip" : "Link clip"));
+    return this._field("Starts", select);
   }
 
   _motionFields(clip, set) {
