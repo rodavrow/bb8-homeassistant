@@ -7,10 +7,11 @@ import {
   clipLatestEnd, clipStart, clone, css, freeStart, highest, lowest, moodEnd, neighbours,
   playedEnd, playedTimes, repeatPasses, shifted, snap, sortClips, sourceTime, toRgb,
 } from "./mood.js";
+import { clampScale, fitScale, grabMode, rulerTicks, zoomScroll } from "./zoom.js";
 
 const LABEL_WIDTH = 96;
-const EDGE_PX = 7;
-const ZOOMS = [0.05, 0.1, 0.2, 0.35, 0.5, 0.8, 1.2];
+const ZOOM_STEP = 1.5; // the - and + buttons and keys
+const WHEEL_ZOOM = 0.002; // per wheel delta unit: a mouse notch (100) zooms about 1.2x
 
 const template = `
 <style>
@@ -45,7 +46,7 @@ const template = `
     background: var(--card-background-color); color: var(--secondary-text-color);
   }
   .lane { position: relative; flex: none; border-bottom: 1px solid var(--divider-color); }
-  .row.ruler .lane { cursor: pointer; border-bottom: none; }
+  .row.ruler .lane { cursor: col-resize; border-bottom: none; touch-action: none; }
   .tick { position: absolute; top: 0; height: 100%; border-left: 1px solid var(--divider-color);
           font-size: 11px; padding-left: 3px; color: var(--secondary-text-color);
           font-variant-numeric: tabular-nums; }
@@ -91,7 +92,7 @@ const template = `
 </div>
 <div class="palette" aria-label="Clips to add: drag onto a track, or click to add at the end"></div>
 <div class="scroller"><div class="rows"></div></div>
-<div class="hint">Drag clips to move them, drag an edge to resize. Arrow keys move the selected clip by 50 ms (Shift resizes it); Delete removes it. Faded clips are a repeat section's later passes: edit the first pass.</div>
+<div class="hint">Ctrl + scroll or pinch to zoom (\\ fits). Drag the ruler to scrub, a clip to move it, an edge to resize. Arrow keys move the selected clip 50 ms (Shift resizes); Delete removes it. Faded clips are repeats: edit the first pass.</div>
 `;
 
 export class BB8Timeline extends HTMLElement {
@@ -107,7 +108,8 @@ export class BB8Timeline extends HTMLElement {
     this._variant = 0;
     this._selection = null;
     this._playhead = 0;
-    this._zoom = 2;
+    this._zoomScale = 0.2; // lane px per mood ms
+    this._wheel = null; // zoom gathered from wheel events until the next frame
     this._played = null; // { variant, passes, scale } from the last preview
     this._dragging = null; // palette item being dragged in
     this._buildPalette($(".palette"));
@@ -117,8 +119,10 @@ export class BB8Timeline extends HTMLElement {
     this._mirror.addEventListener("change", () => this._edit((variant) => {
       variant.mirror = this._mirror.checked;
     }, "Mirror turns"));
-    $(".zoom-in").addEventListener("click", () => this._setZoom(this._zoom + 1));
-    $(".zoom-out").addEventListener("click", () => this._setZoom(this._zoom - 1));
+    $(".zoom-in").addEventListener("click", () => this._zoomTo(this._zoomScale * ZOOM_STEP));
+    $(".zoom-out").addEventListener("click", () => this._zoomTo(this._zoomScale / ZOOM_STEP));
+    this._scroller.addEventListener("wheel", (event) => this._wheelZoom(event), { passive: false });
+    this.shadowRoot.addEventListener("keydown", (event) => this._zoomKey(event));
     $(".zoom-fit").addEventListener("click", () => this._fit());
     this._removeVariantButton = $(".remove-variant");
     this._addVariantButton = $(".add-variant");
@@ -178,11 +182,53 @@ export class BB8Timeline extends HTMLElement {
     return repeatPasses(this._current(), played);
   }
 
-  _scale() { return ZOOMS[this._zoom]; }
+  _scale() { return this._zoomScale; }
 
-  _setZoom(index) {
-    this._zoom = Math.max(0, Math.min(ZOOMS.length - 1, index));
+  // Zoom keeping the moment at pointerX (from the scroller's left edge) still; the buttons
+  // and keys keep the middle of the view still.
+  _zoomTo(scale, pointerX = this._scroller.clientWidth / 2) {
+    const to = clampScale(scale);
+    if (to === this._zoomScale) return;
+    const scrollLeft = zoomScroll({ scrollLeft: this._scroller.scrollLeft, pointerX,
+      offset: LABEL_WIDTH, from: this._zoomScale, to });
+    this._zoomScale = to;
     this._render();
+    this._scroller.scrollLeft = scrollLeft;
+  }
+
+  // Ctrl or Cmd + wheel, and trackpad pinches (which browsers send as Ctrl + wheel), zoom.
+  // Wheel events come faster than frames, so they are gathered and applied once a frame.
+  _wheelZoom(event) {
+    if (!(event.ctrlKey || event.metaKey) || !this._mood) return;
+    event.preventDefault();
+    const pointerX = event.clientX - this._scroller.getBoundingClientRect().left;
+    const factor = Math.exp(-event.deltaY * WHEEL_ZOOM);
+    if (this._wheel) {
+      this._wheel.factor *= factor;
+      this._wheel.pointerX = pointerX;
+      return;
+    }
+    this._wheel = { factor, pointerX };
+    requestAnimationFrame(() => {
+      const { factor: total, pointerX: at } = this._wheel;
+      this._wheel = null;
+      this._zoomTo(this._zoomScale * total, at);
+    });
+  }
+
+  _zoomKey(event) {
+    if (!this._mood || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.target instanceof HTMLInputElement) return;
+    const actions = {
+      "+": () => this._zoomTo(this._zoomScale * ZOOM_STEP),
+      "=": () => this._zoomTo(this._zoomScale * ZOOM_STEP),
+      "-": () => this._zoomTo(this._zoomScale / ZOOM_STEP),
+      "\\": () => this._fit(),
+    };
+    const action = actions[event.key];
+    if (!action) return;
+    event.preventDefault();
+    action();
   }
 
   // Zoom so the whole variant fits (called when a mood is opened).
@@ -191,9 +237,9 @@ export class BB8Timeline extends HTMLElement {
   _fit() {
     const end = Math.max(1000, playedEnd(this._current(), this._passes()) + 300);
     const room = this._scroller.clientWidth - LABEL_WIDTH - 16;
-    let best = 0;
-    ZOOMS.forEach((zoom, index) => { if (zoom * end <= room) best = index; });
-    this._setZoom(best);
+    this._zoomScale = fitScale(end, room);
+    this._render();
+    this._scroller.scrollLeft = 0;
   }
 
   _current() { return this._mood.variants[this._variant]; }
@@ -336,17 +382,32 @@ export class BB8Timeline extends HTMLElement {
 
   _ruler(width, scale) {
     const [row, lane] = this._row("ruler", "", width);
-    const step = scale >= 0.35 ? 250 : scale >= 0.1 ? 1000 : 5000;
-    for (let ms = 0; ms * scale < width; ms += step) {
+    // Marks are in real seconds, so they agree with the preview however slow movement
+    // scale makes BB-8; the lane itself stays in mood time.
+    for (const { x, label } of rulerTicks({ widthPx: width, scale, timeScale: this._timeScale() })) {
       const tick = document.createElement("span");
       tick.className = "tick";
-      tick.style.left = `${ms * scale}px`;
-      tick.textContent = `${ms / 1000}s`;
+      tick.style.left = `${x}px`;
+      tick.textContent = label;
       lane.append(tick);
     }
-    lane.addEventListener("click", (event) => {
-      const ms = (event.clientX - lane.getBoundingClientRect().left) / scale;
-      this._send("seek", { time: Math.max(0, snap(ms * this._timeScale())) });
+    // Press and drag along the ruler to scrub the preview.
+    lane.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      lane.setPointerCapture(event.pointerId);
+      const seek = (moved) => {
+        const ms = (moved.clientX - lane.getBoundingClientRect().left) / scale;
+        this._send("seek", { time: Math.max(0, snap(ms * this._timeScale())) });
+      };
+      const up = () => {
+        lane.removeEventListener("pointermove", seek);
+        lane.removeEventListener("pointerup", up);
+        lane.removeEventListener("pointercancel", up);
+      };
+      seek(event);
+      lane.addEventListener("pointermove", seek);
+      lane.addEventListener("pointerup", up);
+      lane.addEventListener("pointercancel", up);
     });
     return row;
   }
@@ -487,10 +548,8 @@ export class BB8Timeline extends HTMLElement {
   _dragBehaviour(block, track, index, scale, at) {
     const edgeAt = (event) => {
       const box = block.getBoundingClientRect();
-      if (event.clientX - box.left < EDGE_PX) return "start";
-      if (box.left + lowest(this._current()[track][index].duration) * scale - event.clientX <
-        EDGE_PX && event.clientX - box.left > EDGE_PX) return "end";
-      return "move";
+      return grabMode({ x: event.clientX - box.left, width: box.width,
+        endPx: lowest(this._current()[track][index].duration) * scale });
     };
     block.addEventListener("pointermove", (event) => {
       if (!block.hasPointerCapture(event.pointerId)) {
