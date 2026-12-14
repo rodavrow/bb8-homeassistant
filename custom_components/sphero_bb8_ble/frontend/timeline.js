@@ -4,9 +4,9 @@
 
 import {
   MAX_MOOD_MS, MAX_VARIANTS, PALETTE, SNAP_MS, TRACKS, clipEnd, clipLabel,
-  clipStart, clone, css, freeStart, highest, lowest, moodEnd, neighbours,
-  clipCopies, playedEnd, playedTimes, repeatPasses, shifted, snap, sortClips,
-  sourceTimeOnTrack, toRgb,
+  clipStart, clone, css, freeStart, highest, lowest, moodEnd,
+  clipCopies, linkRoom, playedEnd, playedTimes, repeatPasses, resolveVariant, shifted, snap,
+  sortByPlay, sourceTimeOnTrack, toRgb, unlinkFollowers,
 } from "./mood.js";
 import { clampScale, fitScale, grabMode, rulerTicks, zoomScroll } from "./zoom.js";
 
@@ -67,6 +67,12 @@ const template = `
     background: repeating-linear-gradient(90deg, var(--secondary-text-color) 0 3px, transparent 3px 6px);
   }
   .range.ghost { opacity: 0.4; }
+  /* A link: from the anchor's end along to the follower's start (an elbow of two borders). */
+  .link {
+    position: absolute; z-index: 2; pointer-events: none; box-sizing: border-box;
+    border-left: 2px dotted var(--primary-color); border-bottom: 2px dotted var(--primary-color);
+  }
+  .link.up { border-bottom: none; border-top: 2px dotted var(--primary-color); }
   .clip.edge-cursor { cursor: ew-resize; }
   .clip.ghost { opacity: 0.4; pointer-events: none; border-style: dashed; }
   .repeat .pass { position: absolute; top: 0; bottom: 0; border-left: 1px dashed var(--primary-color); }
@@ -95,7 +101,7 @@ const template = `
 </div>
 <div class="palette" aria-label="Clips to add: drag onto a track, or click to add at the end"></div>
 <div class="scroller"><div class="rows"></div></div>
-<div class="hint">Ctrl + scroll or pinch to zoom (\\ fits). Drag the ruler to scrub, a clip to move it, an edge to resize. Arrow keys move the selected clip 50 ms (Shift resizes); Delete removes it. Faded clips are repeats: edit the first pass. Clips show this preview's random lengths (dotted: where they can end); Reshuffle draws again.</div>
+<div class="hint">Ctrl + scroll or pinch to zoom (\\ fits). Drag the ruler to scrub, a clip to move it, an edge to resize. Arrow keys move the selected clip 50 ms (Shift resizes); Delete removes it. Faded clips are repeats: edit the first pass. Clips show this preview's random lengths (dotted: where they can end); Reshuffle draws again. A ↳ clip starts after the clip its dotted line comes from (set in Starts) and moves with it.</div>
 `;
 
 export class BB8Timeline extends HTMLElement {
@@ -259,18 +265,39 @@ export class BB8Timeline extends HTMLElement {
     this._scroller.scrollLeft = 0;
   }
 
-  _current() { return this._mood.variants[this._variant]; }
+  // The shown variant laid out: linked clips at their earliest start (see resolveVariant).
+  // Read layout from here; edits go to the mood itself through _edit.
+  _current() {
+    const variant = this._mood.variants[this._variant];
+    if (this._resolvedFor !== variant) {
+      this._resolvedFor = variant;
+      this._resolved = resolveVariant(variant);
+    }
+    return this._resolved;
+  }
+
+  // Where a clip may move or grow, with the clips linked to it carried along.
+  _room(track, index) { return linkRoom(this._current(), track, index); }
 
   _send(name, detail) {
     this.dispatchEvent(new CustomEvent(name, { detail, bubbles: true, composed: true }));
   }
 
-  // Apply `change` to a copy of the shown variant and send the new mood up.
+  // Apply `change` to a copy of the shown variant and send the new mood up. A clip
+  // selection follows its clip through the re-sort (moving an anchor can reorder a track);
+  // `change` may return a newly added clip to select instead.
   _edit(change, label, selection = this._selection) {
     const mood = clone(this._mood);
     const variant = mood.variants[this._variant];
-    if (change(variant, mood) === false) return;
-    for (const { key } of TRACKS) sortClips(variant[key]);
+    let picked = selection?.type === "clip" ? variant[selection.track][selection.index] : null;
+    const result = change(variant, mood);
+    if (result === false) return;
+    if (result && typeof result === "object") picked = result;
+    sortByPlay(variant);
+    if (picked) {
+      const index = variant[selection.track].indexOf(picked);
+      selection = index < 0 ? null : { ...selection, index };
+    }
     this._send("edit", { mood, label, selection });
   }
 
@@ -306,16 +333,18 @@ export class BB8Timeline extends HTMLElement {
       return;
     }
     const clip = { start, ...clone(item.clip) };
-    const position = [...clips, clip].sort((a, b) => clipStart(a) - clipStart(b)).indexOf(clip);
-    this._edit((variant) => { variant[item.track].push(clip); }, `Add ${item.label.toLowerCase()}`,
-      { type: "clip", track: item.track, index: position });
+    this._edit((variant) => {
+      variant[item.track].push(clip);
+      return clip;
+    }, `Add ${item.label.toLowerCase()}`, { type: "clip", track: item.track, index: -1 });
   }
 
   _addVariant() {
     if (this._mood.variants.length >= MAX_VARIANTS) return;
     const index = this._mood.variants.length;
     const mood = clone(this._mood);
-    mood.variants.push(clone(this._current())); // start from a copy: variants are variations
+    // Start from a copy (variants are variations): the stored clips, links and all.
+    mood.variants.push(clone(this._mood.variants[this._variant]));
     this._variant = index;
     this._send("edit", { mood, label: "Add variant", selection: null });
     this._send("variant", { index });
@@ -382,6 +411,7 @@ export class BB8Timeline extends HTMLElement {
     playhead.style.left = `${LABEL_WIDTH + this._toLane(this._playhead)}px`;
     this._rows.style.width = `${LABEL_WIDTH + width}px`;
     this._rows.replaceChildren(...rows, playhead);
+    this._rows.append(...this._linkLines(variant, passes, placements, scale));
     this._markSelection();
     if (hadFocus) this.shadowRoot.querySelector(".clip.selected")?.focus();
   }
@@ -507,6 +537,42 @@ export class BB8Timeline extends HTMLElement {
     return block;
   }
 
+  // An elbow from each anchor's end down (or up) to the start of the clip that follows it,
+  // drawn for the first pass. Rows are already in place, so their offsets are known.
+  _linkLines(variant, passes, placements, scale) {
+    const rowOf = Object.fromEntries(TRACKS.map(({ key }) => [key,
+      this._rows.querySelector(`.row.${key}`)]));
+    const ids = new Map();
+    for (const { key } of TRACKS) {
+      variant[key].forEach((clip, index) => { if (clip.id) ids.set(clip.id, { key, index }); });
+    }
+    const lines = [];
+    for (const { key } of TRACKS) {
+      variant[key].forEach((clip, index) => {
+        const anchorAt = clip.after && ids.get(clip.after);
+        if (!anchorAt) return;
+        const [anchor] = clipCopies(variant, passes, placements, anchorAt.key, anchorAt.index);
+        const [follower] = clipCopies(variant, passes, placements, key, index);
+        const from = rowOf[anchorAt.key];
+        const to = rowOf[key];
+        const x1 = LABEL_WIDTH + (anchor.start + anchor.duration) * scale;
+        const x2 = LABEL_WIDTH + follower.start * scale;
+        const y1 = from.offsetTop + from.offsetHeight - 6;
+        const y2 = to.offsetTop + to.offsetHeight / 2;
+        const line = document.createElement("div");
+        line.className = "link";
+        line.title = `Starts ${clip.gap ?? 0} ms after "${clip.after}" ends`;
+        Object.assign(line.style, {
+          left: `${Math.min(x1, x2)}px`, width: `${Math.max(2, Math.abs(x2 - x1))}px`,
+          top: `${Math.min(y1, y2)}px`, height: `${Math.max(2, Math.abs(y2 - y1))}px`,
+        });
+        line.classList.toggle("up", y2 < y1);
+        lines.push(line);
+      });
+    }
+    return lines;
+  }
+
   // One copy of a clip where it played, as long as it lasted this run.
   _clipBlock(track, clip, scale, previousRgb, copy) {
     const block = document.createElement("button");
@@ -516,9 +582,11 @@ export class BB8Timeline extends HTMLElement {
     const longest = highest(clip.duration);
     block.style.left = `${copy.start * scale}px`;
     block.style.width = `${Math.max(6, copy.duration * scale)}px`;
-    block.textContent = clipLabel(track, clip);
+    block.textContent = `${clip.after ? "↳ " : ""}${clipLabel(track, clip)}`;
     const range = longest !== lowest(clip.duration) ? `–${longest}` : "";
-    block.title = `${clipLabel(track, clip)}: starts at ${start} ms in the mood, lasts ` +
+    const when = clip.after ? `starts ${clip.gap ?? 0} ms after "${clip.after}" ends`
+      : `starts at ${start} ms in the mood`;
+    block.title = `${clipLabel(track, clip)}: ${when}, lasts ` +
       `${lowest(clip.duration)}${range} ms${range ? ` (${copy.duration} ms this time)` : ""}`;
     if (track === "main") this._paintMain(block, clip, previousRgb);
     if (track === "aim") block.style.opacity = String(0.45 + 0.55 * (lowest(clip.brightness) / 255));
@@ -591,7 +659,7 @@ export class BB8Timeline extends HTMLElement {
       const clips = this._current()[track];
       const clip = clips[index];
       const mode = edgeAt(event);
-      const room = neighbours(clips, index);
+      const room = this._room(track, index);
       const start = clipStart(clip);
       const duration = lowest(clip.duration);
       const originX = event.clientX;
@@ -644,11 +712,14 @@ export class BB8Timeline extends HTMLElement {
   _key(event, track, index) {
     const clips = this._current()[track];
     const clip = clips[index];
-    const room = neighbours(clips, index);
+    const room = this._room(track, index);
     const step = event.key === "ArrowRight" ? SNAP_MS : event.key === "ArrowLeft" ? -SNAP_MS : 0;
     if (event.key === "Delete" || event.key === "Backspace") {
       event.preventDefault();
-      this._edit((variant) => { variant[track].splice(index, 1); }, "Remove clip", null);
+      this._edit((variant) => {
+        if (variant[track][index].id) unlinkFollowers(variant, variant[track][index].id);
+        variant[track].splice(index, 1);
+      }, "Remove clip", null);
       return;
     }
     if (!step) return;
@@ -656,13 +727,18 @@ export class BB8Timeline extends HTMLElement {
     if (event.shiftKey) {
       const duration = lowest(clip.duration) + step;
       if (duration < 0 || clipStart(clip) + duration > room.after) return;
-      this._edit((variant) => { variant[track][index].duration = shifted(clip.duration, step); },
-        "Resize clip");
+      this._edit((variant) => {
+        const target = variant[track][index];
+        target.duration = shifted(target.duration, step);
+      }, "Resize clip");
     } else {
       const start = clipStart(clip) + step;
       if (start < room.before || start + lowest(clip.duration) > room.after) return;
-      this._edit((variant) => { variant[track][index].start = shifted(clip.start, step); },
-        "Move clip");
+      // A linked clip's own start is its gap, so the step applies to that.
+      this._edit((variant) => {
+        const target = variant[track][index];
+        target.start = shifted(target.start, step);
+      }, "Move clip");
     }
   }
 }
