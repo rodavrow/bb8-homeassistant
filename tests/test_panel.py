@@ -1,4 +1,4 @@
-"""The designer panel: registered once, admin only, gone with the last BB-8."""
+"""The designer panel: registered once, for every user, gone with the last BB-8."""
 
 from __future__ import annotations
 
@@ -79,7 +79,7 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
         self.panel = load("panel")
         self.hass = FakeHass()
 
-    async def test_panel_registered_once_admin_only(self) -> None:
+    async def test_panel_registered_once_for_every_user(self) -> None:
         await self.panel.async_register_panel(self.hass)
         await self.panel.async_register_panel(self.hass)
         (panel,) = self.panels
@@ -89,7 +89,7 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
             "sidebar_title": "BB-8 Moods",
             "sidebar_icon": "mdi:robot-happy-outline",
             "module_url": "/sphero_bb8_ble_static/bb8-mood-designer.js?v=9.8.7",
-            "require_admin": True,
+            "require_admin": False,
         })
         (static,) = self.hass.static
         self.assertEqual(static.url_path, "/sphero_bb8_ble_static")

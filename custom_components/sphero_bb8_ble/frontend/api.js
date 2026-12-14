@@ -1,7 +1,7 @@
-// Thin wrapper over the designer's admin-only WebSocket commands (websocket.py).
+// Thin wrapper over the designer's WebSocket commands (websocket.py). Any user may call
+// them except save, approve and delete, which the server keeps to admins.
 
 const PREFIX = "sphero_bb8_ble/moods";
-export const MOODS_UPDATED = "sphero_bb8_ble_moods_updated";
 
 export class MoodApi {
   constructor(hass) {
@@ -15,6 +15,7 @@ export class MoodApi {
   list() { return this._send("list"); }
   get(name) { return this._send("get", { name }); }
   save(mood, replace = false) { return this._send("save", { mood, replace }); }
+  submit(mood) { return this._send("submit", { mood }); }
   approve(name, replace = false) { return this._send("approve", { name, replace }); }
   remove(name) { return this._send("delete", { name }); }
   discard(name) { return this._send("discard", { name }); }
@@ -28,8 +29,9 @@ export class MoodApi {
     return this._send("play", { mood, ...withoutEmpty(options) });
   }
 
+  // Resolves to an unsubscribe function; callback gets {name, change} per library change.
   subscribeChanges(callback) {
-    return this.hass.connection.subscribeEvents(callback, MOODS_UPDATED);
+    return this.hass.connection.subscribeMessage(callback, { type: `${PREFIX}/subscribe` });
   }
 }
 

@@ -32,6 +32,7 @@ const template = `
       <button type="button" class="undo edit-only" title="Undo (Ctrl+Z)">Undo</button>
       <button type="button" class="redo edit-only" title="Redo (Ctrl+Shift+Z)">Redo</button>
       <button type="button" class="save primary edit-only">Save</button>
+      <button type="button" class="submit primary edit-only" title="Send your version to an admin; the mood BB-8 plays doesn't change until they approve it">Submit for approval</button>
       <button type="button" class="save-as edit-only">Save as…</button>
       <button type="button" class="reset edit-only">Reset to original</button>
       <button type="button" class="delete danger edit-only">Delete</button>
@@ -123,8 +124,8 @@ class BB8MoodDesigner extends HTMLElement {
     this._timeline = $("bb8-timeline");
     this._inspector = $("bb8-inspector");
     this._buttons = Object.fromEntries(
-      ["undo", "redo", "save", "save-as", "reset", "delete", "approve", "discard", "reshuffle",
-        "try"].map((name) => [name, $(`.actions .${name}`)]),
+      ["undo", "redo", "save", "submit", "save-as", "reset", "delete", "approve", "discard",
+        "reshuffle", "try"].map((name) => [name, $(`.actions .${name}`)]),
     );
     // HA's own sidebar toggle, shown on narrow screens.
     if (customElements.get("ha-menu-button")) {
@@ -142,6 +143,7 @@ class BB8MoodDesigner extends HTMLElement {
     run("undo", () => this._step(this._undo, this._redo));
     run("redo", () => this._step(this._redo, this._undo));
     run("save", () => this._save());
+    run("submit", () => this._submit());
     run("save-as", () => this._saveAs());
     run("reset", () => this._reset());
     run("delete", () => this._delete());
@@ -190,6 +192,7 @@ class BB8MoodDesigner extends HTMLElement {
     this._moods = result.moods;
     this._drafts = result.drafts;
     this._renderList();
+    this._renderActions(); // Withdraw depends on which drafts are yours
   }
 
   async _loadDevices() {
@@ -401,10 +404,31 @@ class BB8MoodDesigner extends HTMLElement {
     await this._loadList();
   }
 
+  // Anyone but an admin sends changes as a draft; resubmitting replaces their own draft.
+  async _submit() {
+    const { mood } = this._open;
+    const result = await this._api.submit(mood);
+    this._open.name = result.name;
+    this._open.kind = "draft";
+    this._open.draft = true;
+    this._open.saved = JSON.stringify(mood);
+    this._renderAll();
+    this._say(`Sent "${result.name}" for approval. It appears under Drafts until an admin approves it.`);
+    await this._loadList();
+  }
+
+  _admin() { return Boolean(this._hass?.user?.is_admin); }
+
+  _ownDraft() {
+    const open = this._open;
+    return Boolean(open?.draft) && this._drafts.some((d) => d.name === open.name && d.mine);
+  }
+
   async _discard() {
-    if (!confirm(`Discard the draft "${this._open.name}"?`)) return;
+    const verb = this._admin() ? "Discard" : "Withdraw";
+    if (!confirm(`${verb} the draft "${this._open.name}"?`)) return;
     await this._api.discard(this._open.name);
-    this._say(`Discarded the draft "${this._open.name}".`);
+    this._say(`${verb === "Discard" ? "Discarded" : "Withdrew"} the draft "${this._open.name}".`);
     this._close();
     await this._loadList();
   }
@@ -484,12 +508,16 @@ class BB8MoodDesigner extends HTMLElement {
     const dirty = this._dirty();
     show("undo", Boolean(open), this._undo.length > 0);
     show("redo", Boolean(open), this._redo.length > 0);
-    show("save", Boolean(open) && !open.draft, dirty || open?.kind === "new");
-    show("save-as", Boolean(open) && open.kind !== "new");
-    show("reset", open?.kind === "edited" && !open.draft);
-    show("delete", open?.kind === "custom" && !open.draft);
-    show("approve", Boolean(open?.draft));
-    show("discard", Boolean(open?.draft));
+    // Admins change what BB-8 plays; everyone else submits drafts for them to approve.
+    const admin = this._admin();
+    show("save", admin && Boolean(open) && !open.draft, dirty || open?.kind === "new");
+    show("submit", !admin && Boolean(open), dirty || open?.kind === "new");
+    show("save-as", admin && Boolean(open) && open.kind !== "new");
+    show("reset", admin && open?.kind === "edited" && !open.draft);
+    show("delete", admin && open?.kind === "custom" && !open.draft);
+    show("approve", admin && Boolean(open?.draft));
+    show("discard", admin ? Boolean(open?.draft) : this._ownDraft());
+    this._buttons.discard.textContent = admin ? "Discard" : "Withdraw";
     show("reshuffle", Boolean(open));
     const device = this._preview.options.entry_id;
     show("try", Boolean(open), Boolean(device));
@@ -524,7 +552,8 @@ class BB8MoodDesigner extends HTMLElement {
         name.textContent = item.name.replace(/_/g, " ");
         const badge = document.createElement("span");
         badge.className = "badge";
-        badge.textContent = draft ? `by ${item.author}` : item.kind === "edited" ? "edited"
+        badge.textContent = draft ? (item.mine ? "yours" : `by ${item.by}`)
+          : item.kind === "edited" ? "edited"
           : item.floor_only ? "floor" : "";
         button.append(name, badge);
         button.addEventListener("click", () => this._run(() => this._openMood(item.name, draft)));

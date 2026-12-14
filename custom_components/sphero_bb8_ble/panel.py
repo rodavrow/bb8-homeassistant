@@ -1,4 +1,4 @@
-"""The mood designer panel in Home Assistant's sidebar (admins only)."""
+"""The mood designer panel in Home Assistant's sidebar, for every user (see websocket.py)."""
 
 from __future__ import annotations
 
@@ -47,7 +47,7 @@ async def _async_register(hass: HomeAssistant, data: dict[str, Any]) -> None:
         sidebar_title="BB-8 Moods",
         sidebar_icon="mdi:robot-happy-outline",
         module_url=f"{STATIC_URL}/bb8-mood-designer.js?v={integration.version}",
-        require_admin=True,
+        require_admin=False,
     )
     data[_PANEL] = True
 

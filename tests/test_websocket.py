@@ -60,13 +60,14 @@ class DesignerTests(unittest.IsolatedAsyncioTestCase):
             self.api, moods=self.library.get, mood_names=self.library.names,
             sleep=self.clock.sleep, clock=self.clock, seed_factory=lambda: 3,
         )
-        self.designer = load("moods.designer").MoodDesigner(
+        self.designer_module = load("moods.designer")
+        self.designer = self.designer_module.MoodDesigner(
             self.library, lambda: {"entry1": self.controller}, seed_factory=lambda: 5
         )
 
     def test_list_reports_kinds_and_drafts(self) -> None:
         self.library.draft(self.model.parse_mood(WAVE), "agent")
-        result = self.designer.list_moods({})
+        result = self.designer.list_moods({}, self.caller())
         happy = next(m for m in result["moods"] if m["name"] == "happy")
         self.assertEqual(set(happy), {"name", "kind", "description", "tags", "floor_only"})
         self.assertEqual(happy["kind"], "builtin")
@@ -97,7 +98,44 @@ class DesignerTests(unittest.IsolatedAsyncioTestCase):
         self.designer.save_mood({"mood": {**happy, "description": "Edited."}, "replace": True})
         self.assertEqual(self.designer.delete_mood({"name": "happy"})["change"], "reset")
         self.library.draft(self.model.parse_mood(WAVE), "agent")
-        self.designer.discard_draft({"name": "wave"})
+        self.designer.discard_draft({"name": "wave"}, self.caller(admin=True))
+        self.assertIsNone(self.library.get_draft("wave"))
+
+    def caller(self, user_id: str = "u1", name: str = "Sam", admin: bool = False) -> object:
+        return self.designer_module.Caller(user_id, name, admin)
+
+    def test_submit_stores_a_draft_and_leaves_the_live_mood(self) -> None:
+        self.designer.save_mood({"mood": WAVE})
+        changed = {**WAVE, "description": "Waving harder."}
+        result = self.designer.submit_mood({"mood": changed}, self.caller())
+        self.assertEqual(result, {"name": "wave", "change": "draft"})
+        self.assertEqual(self.library.get("wave").description, "A friendly wave.")
+        self.assertEqual(self.library.get_draft("wave").description, "Waving harder.")
+
+    def test_list_says_who_sent_each_draft_and_which_are_yours(self) -> None:
+        self.designer.submit_mood({"mood": WAVE}, self.caller())
+        self.library.draft(self.model.parse_mood({**WAVE, "name": "idea"}), "agent")
+        mine = {d["name"]: d for d in self.designer.list_moods({}, self.caller())["drafts"]}
+        self.assertEqual((mine["wave"]["by"], mine["wave"]["mine"]), ("Sam", True))
+        self.assertEqual((mine["idea"]["by"], mine["idea"]["mine"]), ("agent", False))
+        theirs = self.designer.list_moods({}, self.caller("u2", "Alex"))["drafts"]
+        self.assertFalse(any(d["mine"] for d in theirs))
+        # Other people's user ids stay on the server.
+        self.assertFalse(any("submitter" in d or "user_id" in d for d in theirs))
+
+    def test_users_withdraw_only_their_own_drafts(self) -> None:
+        self.designer.submit_mood({"mood": WAVE}, self.caller())
+        with self.assertRaises(self.designer_module.NotAllowed):
+            self.designer.discard_draft({"name": "wave"}, self.caller("u2", "Alex"))
+        self.library.draft(self.model.parse_mood({**WAVE, "name": "idea"}), "agent")
+        with self.assertRaises(self.designer_module.NotAllowed):
+            self.designer.discard_draft({"name": "idea"}, self.caller())
+        self.designer.discard_draft({"name": "wave"}, self.caller())
+        self.assertIsNone(self.library.get_draft("wave"))
+
+    def test_admins_discard_any_draft(self) -> None:
+        self.designer.submit_mood({"mood": WAVE}, self.caller())
+        self.designer.discard_draft({"name": "wave"}, self.caller("u9", "Admin", admin=True))
         self.assertIsNone(self.library.get_draft("wave"))
 
     def test_get_mood_returns_live_and_draft(self) -> None:
@@ -152,18 +190,38 @@ class DesignerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(device["limits"]["floor"]["max_roll_ms"], 2000)
 
 
-class AdminOnlyTests(unittest.TestCase):
-    def test_ws_commands_require_admin(self) -> None:
-        tree = ast.parse((COMPONENT / "websocket.py").read_text(encoding="utf-8"))
-        commands = [
-            node for node in ast.walk(tree)
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-            and any("websocket_command" in ast.unparse(d) for d in node.decorator_list)
-        ]
-        self.assertTrue(commands)
-        for command in commands:
-            decorators = [ast.unparse(d) for d in command.decorator_list]
-            self.assertIn("websocket_api.require_admin", decorators, command.name)
+class PermissionTests(unittest.TestCase):
+    """Everyone may try moods and submit them; only admins change what BB-8 plays."""
+
+    def setUp(self) -> None:
+        self.tree = ast.parse((COMPONENT / "websocket.py").read_text(encoding="utf-8"))
+
+    def assignment(self, name: str) -> ast.expr:
+        for node in ast.walk(self.tree):
+            targets = node.targets if isinstance(node, ast.Assign) else (
+                [node.target] if isinstance(node, ast.AnnAssign) else [])
+            if any(isinstance(t, ast.Name) and t.id == name for t in targets):
+                assert node.value is not None
+                return node.value
+        raise AssertionError(f"{name} not found")
+
+    def test_only_saving_approving_and_deleting_need_an_admin(self) -> None:
+        admin_only = ast.literal_eval(self.assignment("ADMIN_ONLY").args[0])  # type: ignore[attr-defined]
+        self.assertEqual(admin_only, {"save", "approve", "delete"})
+
+    def test_every_command_is_offered_with_submit(self) -> None:
+        commands = self.assignment("COMMANDS")
+        assert isinstance(commands, ast.Dict)
+        names = {ast.literal_eval(key) for key in commands.keys if key is not None}
+        self.assertEqual(names, {"list", "get", "save", "submit", "approve", "delete", "discard",
+                                 "preview", "play", "devices"})
+
+    def test_admin_only_commands_go_through_require_admin(self) -> None:
+        command = next(node for node in ast.walk(self.tree)
+                       if isinstance(node, ast.FunctionDef) and node.name == "_command")
+        source = ast.unparse(command)
+        self.assertIn("if kind in ADMIN_ONLY", source)
+        self.assertIn("websocket_api.require_admin(", source)
 
 
 if __name__ == "__main__":
