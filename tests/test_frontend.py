@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
+import subprocess
 import unittest
 
 from fakes import COMPONENT, load
 
 FRONTEND = COMPONENT / "frontend"
+ROOT = COMPONENT.parents[1]
 IMPORT = re.compile(r'^import\s+(?:[^"\']+\s+from\s+)?["\'](\./[^"\']+)["\']', re.MULTILINE)
 
 
@@ -43,6 +46,16 @@ class FrontendTests(unittest.TestCase):
         assert block is not None
         offered = set(re.findall(r'^\s{4}"(\w+)":', block.group(1), re.MULTILINE))
         self.assertEqual(used, offered)
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js to run the panel's own tests")
+    def test_regression_timeline_draws_repeats_as_played(self) -> None:
+        # The timeline drew a repeat section once, so a "× 2" mood played twice as long as
+        # it looked; tests/frontend/*.test.mjs pin the played-time maths.
+        tests = sorted(str(path) for path in (ROOT / "tests" / "frontend").glob("*.test.mjs"))
+        self.assertTrue(tests)
+        result = subprocess.run(["node", "--test", *tests], capture_output=True, text=True,
+                                check=False, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_regression_repeat_mirror_label_matches_the_player(self) -> None:
         # The player mirrors a whole section one way per run (compile.py section_signs);

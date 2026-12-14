@@ -5,7 +5,7 @@
 import {
   MAX_MOOD_MS, MAX_VARIANTS, PALETTE, SNAP_MS, TRACKS, clipEnd, clipLabel,
   clipLatestEnd, clipStart, clone, css, freeStart, highest, lowest, moodEnd, neighbours,
-  shifted, snap, sortClips, toRgb,
+  playedEnd, playedTimes, repeatPasses, shifted, snap, sortClips, sourceTime, toRgb,
 } from "./mood.js";
 
 const LABEL_WIDTH = 96;
@@ -64,6 +64,8 @@ const template = `
     background: repeating-linear-gradient(135deg, rgba(255,255,255,0.45) 0 4px, transparent 4px 8px);
   }
   .clip.edge-cursor { cursor: ew-resize; }
+  .clip.ghost { opacity: 0.4; pointer-events: none; border-style: dashed; }
+  .repeat .pass { position: absolute; top: 0; bottom: 0; border-left: 1px dashed var(--primary-color); }
   .repeat {
     position: absolute; top: 3px; height: 16px; border-radius: 8px; font-size: 11px;
     line-height: 14px; padding: 0 8px; cursor: pointer; text-align: left;
@@ -89,7 +91,7 @@ const template = `
 </div>
 <div class="palette" aria-label="Clips to add: drag onto a track, or click to add at the end"></div>
 <div class="scroller"><div class="rows"></div></div>
-<div class="hint">Drag clips to move them, drag an edge to resize. Arrow keys move the selected clip by 50 ms (Shift resizes it); Delete removes it.</div>
+<div class="hint">Drag clips to move them, drag an edge to resize. Arrow keys move the selected clip by 50 ms (Shift resizes it); Delete removes it. Faded clips are a repeat section's later passes: edit the first pass.</div>
 `;
 
 export class BB8Timeline extends HTMLElement {
@@ -106,6 +108,7 @@ export class BB8Timeline extends HTMLElement {
     this._selection = null;
     this._playhead = 0;
     this._zoom = 2;
+    this._played = null; // { variant, passes, scale } from the last preview
     this._dragging = null; // palette item being dragged in
     this._buildPalette($(".palette"));
     $(".add-variant").addEventListener("click", () => this._addVariant());
@@ -150,10 +153,29 @@ export class BB8Timeline extends HTMLElement {
     }
   }
 
+  // What the last preview played: passes per repeat section and the BB-8's time stretch.
+  // Re-renders only when the passes change, so a preview landing mid-drag keeps the drag.
+  set played(played) {
+    const before = JSON.stringify(this._played);
+    this._played = played;
+    if (JSON.stringify(played) !== before) this._render();
+    else this.playhead = this._playhead;
+  }
+
+  // The playhead and seeks are in the preview's time, which movement scale stretches.
   set playhead(ms) {
     this._playhead = ms;
     const line = this.shadowRoot.querySelector(".playhead");
-    if (line) line.style.left = `${LABEL_WIDTH + ms * this._scale()}px`;
+    if (line) line.style.left = `${LABEL_WIDTH + this._toLane(ms)}px`;
+  }
+
+  _timeScale() { return this._played?.scale || 1; }
+
+  _toLane(previewMs) { return (previewMs / this._timeScale()) * this._scale(); }
+
+  _passes() {
+    const played = this._played?.variant === this._variant ? this._played.passes : null;
+    return repeatPasses(this._current(), played);
   }
 
   _scale() { return ZOOMS[this._zoom]; }
@@ -167,7 +189,7 @@ export class BB8Timeline extends HTMLElement {
   fit() { this._fit(); }
 
   _fit() {
-    const end = Math.max(1000, moodEnd(this._current()) + 300);
+    const end = Math.max(1000, playedEnd(this._current(), this._passes()) + 300);
     const room = this._scroller.clientWidth - LABEL_WIDTH - 16;
     let best = 0;
     ZOOMS.forEach((zoom, index) => { if (zoom * end <= room) best = index; });
@@ -284,12 +306,15 @@ export class BB8Timeline extends HTMLElement {
       return tab;
     }));
     const scale = this._scale();
-    const width = Math.ceil((Math.max(5000, moodEnd(variant) + 2000)) * scale);
-    const rows = [this._ruler(width, scale), this._repeatRow(variant, width, scale)];
-    for (const { key, label } of TRACKS) rows.push(this._track(key, label, variant, width, scale));
+    const passes = this._passes();
+    const width = Math.ceil((Math.max(5000, playedEnd(variant, passes) + 2000)) * scale);
+    const rows = [this._ruler(width, scale), this._repeatRow(variant, passes, width, scale)];
+    for (const { key, label } of TRACKS) {
+      rows.push(this._track(key, label, variant, passes, width, scale));
+    }
     const playhead = document.createElement("div");
     playhead.className = "playhead";
-    playhead.style.left = `${LABEL_WIDTH + this._playhead * scale}px`;
+    playhead.style.left = `${LABEL_WIDTH + this._toLane(this._playhead)}px`;
     this._rows.style.width = `${LABEL_WIDTH + width}px`;
     this._rows.replaceChildren(...rows, playhead);
     this._markSelection();
@@ -321,28 +346,39 @@ export class BB8Timeline extends HTMLElement {
     }
     lane.addEventListener("click", (event) => {
       const ms = (event.clientX - lane.getBoundingClientRect().left) / scale;
-      this._send("seek", { time: Math.max(0, snap(ms)) });
+      this._send("seek", { time: Math.max(0, snap(ms * this._timeScale())) });
     });
     return row;
   }
 
-  _repeatRow(variant, width, scale) {
+  // Each band spans every pass it plays, with a divider where each pass starts.
+  _repeatRow(variant, passes, width, scale) {
     const [row, lane] = this._row("repeats", "Repeats", width);
     variant.repeats.forEach((section, index) => {
       const block = document.createElement("button");
       block.type = "button";
       block.className = "repeat";
       block.dataset.index = String(index);
-      block.style.left = `${section.from * scale}px`;
-      block.style.width = `${Math.max(12, (section.to - section.from) * scale)}px`;
-      block.textContent = `× ${typeof section.count === "object" ? `${section.count.min}–${section.count.max}` : section.count}${section.mirror ? " either way" : ""}`;
+      const span = (section.to - section.from) * scale;
+      block.style.left = `${playedTimes(variant, passes, section.from)[0] * scale}px`;
+      block.style.width = `${Math.max(12, span * passes[index])}px`;
+      const count = typeof section.count === "object"
+        ? `${section.count.min}–${section.count.max}` : section.count;
+      block.textContent = `× ${count}${section.mirror ? " either way" : ""}`;
+      block.title = `Plays ${passes[index]} time${passes[index] === 1 ? "" : "s"} in this preview`;
+      for (let pass = 1; pass < passes[index]; pass += 1) {
+        const divider = document.createElement("span");
+        divider.className = "pass";
+        divider.style.left = `${pass * span}px`;
+        block.append(divider);
+      }
       block.addEventListener("click", () => this._send("select", { type: "repeat", index }));
       lane.append(block);
     });
     return row;
   }
 
-  _track(key, label, variant, width, scale) {
+  _track(key, label, variant, passes, width, scale) {
     const [row, lane] = this._row(key, label, width);
     lane.dataset.track = key;
     lane.addEventListener("dragover", (event) => {
@@ -356,7 +392,7 @@ export class BB8Timeline extends HTMLElement {
       if (this._dragging?.track !== key) return;
       event.preventDefault();
       const ms = (event.clientX - lane.getBoundingClientRect().left) / scale;
-      this._insert(this._dragging, ms);
+      this._insert(this._dragging, sourceTime(variant, passes, ms));
       this._dragging = null;
     });
     lane.addEventListener("pointerdown", (event) => {
@@ -364,21 +400,37 @@ export class BB8Timeline extends HTMLElement {
     });
     let previous = [0, 0, 0];
     variant[key].forEach((clip, index) => {
-      lane.append(this._clip(key, clip, index, scale, previous));
+      const [first, ...later] = playedTimes(variant, passes, clipStart(clip));
+      lane.append(this._clip(key, clip, index, scale, previous, first));
+      for (const at of later) {
+        const ghost = this._clipBlock(key, clip, scale, previous, at);
+        ghost.classList.add("ghost");
+        ghost.tabIndex = -1;
+        ghost.setAttribute("aria-hidden", "true");
+        lane.append(ghost);
+      }
       if (key === "main") previous = toRgb(clip.color);
     });
     return row;
   }
 
-  _clip(track, clip, index, scale, previousRgb) {
+  _clip(track, clip, index, scale, previousRgb, at) {
+    const block = this._clipBlock(track, clip, scale, previousRgb, at);
+    block.dataset.track = track;
+    block.dataset.index = String(index);
+    this._dragBehaviour(block, track, index, scale, at);
+    block.addEventListener("keydown", (event) => this._key(event, track, index));
+    return block;
+  }
+
+  // A clip drawn at played time `at` (its source start plus any repeats before it).
+  _clipBlock(track, clip, scale, previousRgb, at) {
     const block = document.createElement("button");
     block.type = "button";
     block.className = `clip ${track}`;
-    block.dataset.track = track;
-    block.dataset.index = String(index);
     const start = clipStart(clip);
     const minWidth = lowest(clip.duration) * scale;
-    block.style.left = `${start * scale}px`;
+    block.style.left = `${at * scale}px`;
     block.style.width = `${Math.max(6, (clipLatestEnd(clip) - start) * scale)}px`;
     block.textContent = clipLabel(track, clip);
     block.title = `${clipLabel(track, clip)}: ${start} ms for ${lowest(clip.duration)}` +
@@ -393,8 +445,6 @@ export class BB8Timeline extends HTMLElement {
       tail.style.width = `${spread}px`;
       block.append(tail);
     }
-    this._dragBehaviour(block, track, index, scale);
-    block.addEventListener("keydown", (event) => this._key(event, track, index));
     return block;
   }
 
@@ -434,7 +484,7 @@ export class BB8Timeline extends HTMLElement {
     block.style.textShadow = "0 0 3px #000, 0 1px 2px #000";
   }
 
-  _dragBehaviour(block, track, index, scale) {
+  _dragBehaviour(block, track, index, scale, at) {
     const edgeAt = (event) => {
       const box = block.getBoundingClientRect();
       if (event.clientX - box.left < EDGE_PX) return "start";
@@ -466,13 +516,13 @@ export class BB8Timeline extends HTMLElement {
           Math.sign(moveEvent.clientX - originX);
         if (mode === "move") {
           delta = Math.max(room.before - start, Math.min(room.after - start - duration, ms));
-          block.style.left = `${(start + delta) * scale}px`;
+          block.style.left = `${(at + delta) * scale}px`;
         } else if (mode === "end") {
           delta = Math.max(-duration, Math.min(room.after - start - duration, ms));
           block.style.width = `${Math.max(6, (duration + delta) * scale)}px`;
         } else {
           delta = Math.max(room.before - start, Math.min(duration, ms));
-          block.style.left = `${(start + delta) * scale}px`;
+          block.style.left = `${(at + delta) * scale}px`;
           block.style.width = `${Math.max(6, (duration - delta) * scale)}px`;
         }
       };

@@ -4,6 +4,20 @@ All notable changes to this integration are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.1-dev.1] - 2026-12-14
+
+### Fixed
+
+- **Mood designer timeline** now draws repeat sections as long as they play. A
+  section marked × 2 or × 3 was drawn once, so the mood ran two or three times
+  longer than the timeline showed. Later passes now appear as faded copies (edit
+  the first pass), later clips sit where they actually play, and the length
+  follows the intensity you preview at.
+
+### Added
+
+- Mood previews (panel and `preview_mood`) report `repeat_passes` and `time_scale`.
+
 ## [0.2.0] - 2026-12-13
 
 ### Added
