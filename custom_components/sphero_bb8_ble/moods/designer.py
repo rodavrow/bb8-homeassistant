@@ -1,24 +1,37 @@
-"""What the owner does in the designer panel: everything the agent can, plus saving,
-approving and deleting live moods.
+"""What people do in the designer panel: any user tries moods and submits drafts; admins
+also save, approve and delete live moods (websocket.py keeps those three to admins).
 
-Handlers take validated WebSocket data and raise MoodError for anything the caller can fix.
-They are free of Home Assistant so they can be tested directly; websocket.py registers
-them as admin-only commands.
+Handlers take validated WebSocket data and raise MoodError for anything the caller can fix,
+or NotAllowed for what only someone else may do. They are free of Home Assistant so they
+can be tested directly.
 """
 
 from __future__ import annotations
 
 import random
 from collections.abc import Callable, Mapping
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from typing import Any, Protocol
 
 from ..motion import LIMITS, ModeLimits, MovementMode
 from .actions import DEFAULT_MODE, MoodTarget, color_from, mode_from
 from .compile import Intensity
-from .library import MoodLibrary
+from .library import MoodLibrary, Submitter
 from .model import Mood, MoodError, mood_to_dict, parse_mood
 from .simulate import preview
+
+@dataclass(frozen=True, slots=True)
+class Caller:
+    """The Home Assistant user behind a panel request."""
+
+    user_id: str
+    name: str
+    is_admin: bool
+
+
+class NotAllowed(Exception):
+    """The caller may not do this; the message says who can."""
+
 
 # Modes a BB-8 can be tuned for; Lights only has nothing to tune.
 TUNABLE_MODES = (MovementMode.TABLE_TOP, MovementMode.FLOOR)
@@ -82,7 +95,8 @@ class MoodDesigner:
 
     # --- the library -------------------------------------------------------
 
-    def list_moods(self, data: Mapping[str, Any]) -> dict[str, Any]:
+    def list_moods(self, data: Mapping[str, Any], caller: Caller) -> dict[str, Any]:
+        """Live moods and drafts; ``mine`` marks the caller's own submissions."""
         moods = []
         for name in self._library.names():
             mood = self._library.get(name)
@@ -95,7 +109,12 @@ class MoodDesigner:
                 "tags": list(mood.tags),
                 "floor_only": mood.floor_only,
             })
-        return {"moods": moods, "drafts": self._library.drafts()}
+        drafts = []
+        for draft in self._library.drafts():
+            submitter = draft.pop("submitter")
+            drafts.append({**draft, "mine": submitter is not None
+                           and submitter.user_id == caller.user_id})
+        return {"moods": moods, "drafts": drafts}
 
     def get_mood(self, data: Mapping[str, Any]) -> dict[str, Any]:
         """A live mood (or else a draft), its kind, and the draft if one exists."""
@@ -135,8 +154,23 @@ class MoodDesigner:
         name = str(data["name"])
         return {"name": name, "change": self._library.delete(name)}
 
-    def discard_draft(self, data: Mapping[str, Any]) -> None:
-        self._library.discard(str(data["name"]))
+    def submit_mood(self, data: Mapping[str, Any], caller: Caller) -> dict[str, Any]:
+        """Store the caller's version as a draft for an admin to approve; the live mood
+        (if any) is untouched until then."""
+        mood = parse_mood(data["mood"])
+        self._library.draft(mood, "user", Submitter(caller.user_id, caller.name))
+        return {"name": mood.name, "change": "draft"}
+
+    def discard_draft(self, data: Mapping[str, Any], caller: Caller) -> None:
+        """Admins discard any draft; anyone else only withdraws their own."""
+        name = str(data["name"])
+        if not caller.is_admin and self._library.get_draft(name) is not None:
+            submitter = self._library.draft_submitter(name)
+            if submitter is None or submitter.user_id != caller.user_id:
+                raise NotAllowed(
+                    f"Only an admin, or whoever submitted it, can withdraw the draft '{name}'."
+                )
+        self._library.discard(name)
 
     # --- trying moods ------------------------------------------------------
 
