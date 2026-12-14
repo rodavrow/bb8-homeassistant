@@ -117,6 +117,7 @@ class _Placed:
     clip: Clip
     start: float
     section: int | None
+    pass_index: int = 0
     duration: float = 0.0
     turn: float = 0.0
     speed: float = 0.0
@@ -174,7 +175,7 @@ def _unroll(
             base = clip.start + sum(added[:inside])
             length = sections[inside].end - sections[inside].start
             placed.extend(
-                _Placed(track, index, clip, base + k * length, inside)
+                _Placed(track, index, clip, base + k * length, inside, k)
                 for k in range(passes[inside])
             )
         placed.sort(key=lambda p: p.start)
@@ -197,11 +198,36 @@ def _draw_ranges(placed: Sequence[_Placed], rng: random.Random) -> None:
             item.count = _draw(clip.count, rng)
 
 
-def _shift_for_draws(placed: Sequence[_Placed]) -> None:
-    shift = 0.0
-    for item in placed:
-        item.start += shift
-        shift += item.duration - lowest(item.clip.duration)
+def _link_depth(item: _Placed, anchors: Mapping[str, Clip]) -> int:
+    depth, clip = 0, item.clip
+    while clip.after is not None:
+        depth, clip = depth + 1, anchors[clip.after]
+    return depth
+
+
+def _place_for_draws(tracks: Mapping[Track, list[_Placed]]) -> None:
+    """Move clips to where this run's random lengths put them.
+
+    A drawn length pushes every later clip on its track along by its excess over the
+    shortest. A linked clip also waits for its anchor (the copy in the same repeat pass) to
+    end, plus its gap; whatever comes after it on its track moves with it.
+    """
+    every = [item for placed in tracks.values() for item in placed]
+    anchors = {item.clip.id: item.clip for item in every if item.clip.id is not None}
+    push: dict[Track, float] = dict.fromkeys(tracks, 0.0)
+    ends: dict[tuple[str, int | None, int], float] = {}
+    for item in sorted(every, key=lambda i: (i.start, _link_depth(i, anchors))):
+        earliest = item.start
+        start = earliest + push[item.track]
+        clip = item.clip
+        if clip.after is not None:
+            start = max(start, ends[(clip.after, item.section, item.pass_index)] + clip.gap)
+        item.start = start
+        push[item.track] = start - earliest + item.duration - lowest(clip.duration)
+        if clip.id is not None:
+            ends[(clip.id, item.section, item.pass_index)] = start + item.duration
+    for placed in tracks.values():
+        placed.sort(key=lambda i: i.start)
 
 
 class _Limiter:
@@ -334,7 +360,7 @@ def compile_mood(
     tracks = _unroll(chosen, passes)
     for placed in tracks.values():
         _draw_ranges(placed, rng)
-        _shift_for_draws(placed)
+    _place_for_draws(tracks)
     variant_sign = rng.choice((1, -1)) if chosen.mirror else 1
     section_signs = [rng.choice((1, -1)) if s.mirror else 1 for s in chosen.repeats]
     for item in tracks["motion"]:

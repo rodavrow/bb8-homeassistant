@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import Any, Literal, cast
 
@@ -28,6 +28,7 @@ MAX_TAGS = 10
 MAX_TAG_LENGTH = 30
 MAX_DESCRIPTION_LENGTH = 300
 NAME_PATTERN = re.compile(r"[a-z0-9_]{1,40}")
+CLIP_ID_PATTERN = re.compile(r"[a-z0-9_]{1,30}")
 
 SPEED = (0.0, 1.0)
 POWER = (0.0, 1.0)
@@ -41,7 +42,7 @@ MOTION_KINDS: tuple[MotionKind, ...] = ("roll", "turn", "wiggle", "center_head")
 MAIN_TRANSITIONS: tuple[MainTransition, ...] = ("none", "fade", "crossfade", "flash", "pulse")
 AIM_TRANSITIONS: tuple[AimTransition, ...] = ("none", "fade", "flash", "pulse")
 _COUNTED = ("flash", "pulse")
-_CLIP_KEYS = frozenset({"start", "duration", "type"})
+_CLIP_KEYS = frozenset({"start", "duration", "type", "id", "after"})
 _MOTION_KEYS: Mapping[str, frozenset[str]] = MappingProxyType(
     {
         "roll": frozenset({"turn", "speed", "reverse"}),
@@ -93,6 +94,12 @@ class MotionClip:
     speed: Value = 0.0
     reverse: bool = False
     power: Value = 0.0
+    # Links: ``id`` names a clip others can follow; a clip with ``after`` starts ``gap`` ms
+    # after that clip ends (in the JSON its ``start`` is the gap). ``start`` is always the
+    # earliest it can start, every random length at its shortest.
+    id: str | None = None
+    after: str | None = None
+    gap: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,6 +110,12 @@ class MainClip:
     transition: MainTransition = "none"
     from_color: RGB | None = None
     count: Value = 1.0
+    # Links: ``id`` names a clip others can follow; a clip with ``after`` starts ``gap`` ms
+    # after that clip ends (in the JSON its ``start`` is the gap). ``start`` is always the
+    # earliest it can start, every random length at its shortest.
+    id: str | None = None
+    after: str | None = None
+    gap: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,6 +125,12 @@ class AimClip:
     brightness: Value
     transition: AimTransition = "none"
     count: Value = 1.0
+    # Links: ``id`` names a clip others can follow; a clip with ``after`` starts ``gap`` ms
+    # after that clip ends (in the JSON its ``start`` is the gap). ``start`` is always the
+    # earliest it can start, every random length at its shortest.
+    id: str | None = None
+    after: str | None = None
+    gap: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -258,6 +277,21 @@ def _duration(data: Mapping[str, Any], path: str, zero_allowed: bool) -> Value:
     return duration
 
 
+def _links(data: Mapping[str, Any], path: str) -> dict[str, Any]:
+    """``id`` and ``after`` as given; ``start`` stays the gap until links are resolved."""
+    links: dict[str, Any] = {}
+    for key in ("id", "after"):
+        if key in data:
+            value = data[key]
+            if not isinstance(value, str) or not CLIP_ID_PATTERN.fullmatch(value):
+                raise MoodError(_join(path, key),
+                                "use 1-30 lowercase letters, digits or underscores")
+            links[key] = value
+    if "after" in links:
+        links["gap"] = _start(_require(data, "start", path), _join(path, "start"))
+    return links
+
+
 def _only_for(data: Mapping[str, Any], key: str, path: str, ok: bool, when: str) -> None:
     if key in data and not ok:
         raise MoodError(_join(path, key), f"only applies {when}; remove it")
@@ -281,6 +315,7 @@ def _motion_clip(data: Any, path: str) -> MotionClip:
         speed=_value(data.get("speed", 0.0), _join(path, "speed"), SPEED),
         reverse=_bool(data.get("reverse", False), _join(path, "reverse")),
         power=_value(data.get("power", 0.0), _join(path, "power"), POWER),
+        **_links(data, path),
     )
 
 
@@ -309,6 +344,7 @@ def _main_clip(data: Any, path: str) -> MainClip:
         transition=transition,
         from_color=from_color,
         count=_value(data.get("count", 1.0), _join(path, "count"), COUNT),
+        **_links(data, path),
     )
 
 
@@ -327,6 +363,7 @@ def _aim_clip(data: Any, path: str) -> AimClip:
                           BRIGHTNESS),
         transition=transition,
         count=_value(data.get("count", 1.0), _join(path, "count"), COUNT),
+        **_links(data, path),
     )
 
 
@@ -346,6 +383,51 @@ def _repeat(data: Any, path: str) -> RepeatSection:
 
 # --- structural rules ---------------------------------------------------------------------
 
+TRACK_NAMES = ("motion", "main", "aim")
+
+
+def _resolve_links(
+    tracks: Mapping[str, tuple[Clip, ...]], path: str
+) -> dict[str, tuple[Clip, ...]]:
+    """Give every linked clip its earliest start: its anchor's earliest end plus the gap."""
+    where: dict[str, tuple[str, int]] = {}
+    for track in TRACK_NAMES:
+        for index, clip in enumerate(tracks[track]):
+            if clip.id is None:
+                continue
+            if clip.id in where:
+                raise MoodError(f"{_join(path, track)}[{index}].id",
+                                f"'{clip.id}' is already used by another clip; pick another")
+            where[clip.id] = (track, index)
+    resolved = {track: list(tracks[track]) for track in TRACK_NAMES}
+    done: set[tuple[str, int]] = set()
+
+    def resolve(track: str, index: int, chain: tuple[tuple[str, int], ...]) -> Clip:
+        clip = resolved[track][index]
+        if clip.after is None or (track, index) in done:
+            return clip
+        clip_path = f"{_join(path, track)}[{index}].after"
+        if clip.after not in where:
+            raise MoodError(clip_path, f"there is no clip called '{clip.after}' in this variant")
+        anchor_at = where[clip.after]
+        if anchor_at in chain or anchor_at == (track, index):
+            first_track, first_index = chain[0] if chain else (track, index)
+            raise MoodError(f"{_join(path, first_track)}[{first_index}].after",
+                            "these clips follow each other in a loop; break one link")
+        anchor = resolve(*anchor_at, (*chain, (track, index)))
+        start = anchor.start + lowest(anchor.duration) + clip.gap
+        if start > MAX_MOOD_MS:
+            raise MoodError(clip_path, f"would start at {_plain(start)} ms; a mood ends by "
+                                       f"{MAX_MOOD_MS} ms")
+        resolved[track][index] = replace(clip, start=int(start))
+        done.add((track, index))
+        return resolved[track][index]
+
+    for track in TRACK_NAMES:
+        for index in range(len(resolved[track])):
+            resolve(track, index, ())
+    return {track: tuple(clips) for track, clips in resolved.items()}
+
 
 def _check_track(clips: Sequence[Clip], path: str) -> None:
     """Clips in order and not overlapping, ending by 60 s at the latest.
@@ -359,6 +441,13 @@ def _check_track(clips: Sequence[Clip], path: str) -> None:
     for index, clip in enumerate(clips):
         clip_path = f"{path}[{index}]"
         if index and clip.start < previous_end:
+            if clip.after is not None:
+                raise MoodError(
+                    f"{clip_path}.start",
+                    f"starts at {clip.start} ms (after '{clip.after}') and overlaps the "
+                    f"previous clip; make its gap at least "
+                    f"{_plain(clip.gap + previous_end - clip.start)} ms",
+                )
             raise MoodError(
                 f"{clip_path}.start",
                 f"overlaps the previous clip; start at {_plain(previous_end)} or later",
@@ -371,6 +460,33 @@ def _check_track(clips: Sequence[Clip], path: str) -> None:
             )
         previous_end = clip.start + lowest(clip.duration)
         shift += highest(clip.duration) - lowest(clip.duration)
+
+
+def _section_of(variant: Variant, start: int) -> int | None:
+    for index, section in enumerate(variant.repeats):
+        if section.start <= start < section.end:
+            return index
+    return None
+
+
+def _check_link_sections(variant: Variant, path: str) -> None:
+    """A link stays inside one repeat section (or outside them all), so each pass's copy
+    follows the same pass's anchor."""
+    tracks: dict[str, tuple[Clip, ...]] = {
+        "motion": variant.motion, "main": variant.main, "aim": variant.aim,
+    }
+    anchors = {clip.id: clip for clips in tracks.values() for clip in clips if clip.id}
+    for track, clips in tracks.items():
+        for index, clip in enumerate(clips):
+            if clip.after is None:
+                continue
+            anchor = anchors[clip.after]
+            if _section_of(variant, clip.start) != _section_of(variant, anchor.start):
+                raise MoodError(
+                    f"{_join(path, track)}[{index}].after",
+                    f"'{clip.after}' and this clip must be in the same repeat section "
+                    "(or both outside every section)",
+                )
 
 
 def _check_repeats(variant: Variant, path: str) -> None:
@@ -399,19 +515,22 @@ def _variant(data: Any, path: str) -> Variant:
     for track, build in (("motion", _motion_clip), ("main", _main_clip), ("aim", _aim_clip)):
         track_path = _join(path, track)
         items = _list(data.get(track, []), track_path, MAX_CLIPS, "clips per track")
-        clips = tuple(build(item, f"{track_path}[{i}]") for i, item in enumerate(items))
-        _check_track(clips, track_path)
-        tracks[track] = clips
+        tracks[track] = tuple(build(item, f"{track_path}[{i}]") for i, item in enumerate(items))
+    resolved = _resolve_links(tracks, path)
+    for track in TRACK_NAMES:
+        _check_track(resolved[track], _join(path, track))
     repeats_path = _join(path, "repeats")
     sections = _list(data.get("repeats", []), repeats_path, MAX_CLIPS, "repeat sections")
+    # Resolving only replaces each clip's start, so every track keeps its own clip class.
     variant = Variant(
-        motion=tracks["motion"],
-        main=tracks["main"],
-        aim=tracks["aim"],
+        motion=cast(tuple[MotionClip, ...], resolved["motion"]),
+        main=cast(tuple[MainClip, ...], resolved["main"]),
+        aim=cast(tuple[AimClip, ...], resolved["aim"]),
         mirror=_bool(data.get("mirror", False), _join(path, "mirror")),
         repeats=tuple(_repeat(item, f"{repeats_path}[{i}]") for i, item in enumerate(sections)),
     )
     _check_repeats(variant, path)
+    _check_link_sections(variant, path)
     return variant
 
 
@@ -458,9 +577,19 @@ def _out(value: Value) -> int | float | dict[str, int | float]:
     return _plain(value)
 
 
+def _timing(clip: Clip) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    if clip.id is not None:
+        out["id"] = clip.id
+    if clip.after is not None:
+        out["after"] = clip.after
+    out["start"] = clip.gap if clip.after is not None else clip.start
+    out["duration"] = _out(clip.duration)
+    return out
+
+
 def _motion_dict(clip: MotionClip) -> dict[str, Any]:
-    out: dict[str, Any] = {"start": clip.start, "duration": _out(clip.duration),
-                           "type": clip.kind}
+    out: dict[str, Any] = {**_timing(clip), "type": clip.kind}
     if clip.kind in ("roll", "turn"):
         out["turn"] = _out(clip.turn)
     if clip.kind == "roll":
@@ -473,8 +602,7 @@ def _motion_dict(clip: MotionClip) -> dict[str, Any]:
 
 
 def _main_dict(clip: MainClip) -> dict[str, Any]:
-    out: dict[str, Any] = {"start": clip.start, "duration": _out(clip.duration),
-                           "type": "color", "color": list(clip.color),
+    out: dict[str, Any] = {**_timing(clip), "type": "color", "color": list(clip.color),
                            "transition": clip.transition}
     if clip.transition == "crossfade" and clip.from_color is not None:
         out["from_color"] = list(clip.from_color)
@@ -484,9 +612,8 @@ def _main_dict(clip: MainClip) -> dict[str, Any]:
 
 
 def _aim_dict(clip: AimClip) -> dict[str, Any]:
-    out: dict[str, Any] = {"start": clip.start, "duration": _out(clip.duration),
-                           "type": "level", "brightness": _out(clip.brightness),
-                           "transition": clip.transition}
+    out: dict[str, Any] = {**_timing(clip), "type": "level",
+                           "brightness": _out(clip.brightness), "transition": clip.transition}
     if clip.transition in _COUNTED:
         out["count"] = _out(clip.count)
     return out
