@@ -185,3 +185,52 @@ export function moodEnd(variant) {
   }
   return end;
 }
+
+// --- played time ---------------------------------------------------------------
+// A repeat section plays several times in a row and pushes later clips along
+// (moods/compile.py _unroll). The timeline draws that played time so it lasts as long as
+// the preview; edits stay in the mood's own (source) time.
+
+// Passes per section: as the preview played them, else the lowest count, rounded.
+export function repeatPasses(variant, played) {
+  return variant.repeats.map((section, index) => (Number.isInteger(played?.[index])
+    ? played[index] : Math.max(1, Math.round(lowest(section.count)))));
+}
+
+// Where a clip starting at source time `ms` plays: once per pass inside a section.
+export function playedTimes(variant, passes, ms) {
+  let shift = 0;
+  for (const [index, section] of variant.repeats.entries()) {
+    const span = section.to - section.from;
+    if (section.from <= ms && ms < section.to) {
+      return Array.from({ length: passes[index] }, (_, pass) => ms + shift + pass * span);
+    }
+    if (section.to <= ms) shift += (passes[index] - 1) * span;
+  }
+  return [ms + shift];
+}
+
+// The source time under played time `ms`; a later pass maps to the same moment of the first.
+export function sourceTime(variant, passes, ms) {
+  let shift = 0;
+  for (const [index, section] of variant.repeats.entries()) {
+    const span = section.to - section.from;
+    const start = section.from + shift;
+    if (ms < start) break;
+    if (ms < start + span * passes[index]) return section.from + ((ms - start) % span);
+    shift += (passes[index] - 1) * span;
+  }
+  return ms - shift;
+}
+
+export function playedEnd(variant, passes) {
+  let end = 0;
+  for (const { key } of TRACKS) {
+    for (const clip of variant[key]) {
+      const start = clipStart(clip);
+      const last = playedTimes(variant, passes, start).at(-1);
+      end = Math.max(end, last + clipLatestEnd(clip) - start);
+    }
+  }
+  return end;
+}

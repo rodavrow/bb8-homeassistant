@@ -191,7 +191,9 @@ reports any run-time cut.
 
 Preview output (shared by the panel and the agent): `duration_ms`, `variant`, `frames`
 (`t`, `x_cm`, `y_cm`, `heading`, `main_rgb`, `aim`), `path_length_cm`, `max_distance_cm`,
-`warnings` (`time_ms`, `track`, `clip`, `message`), and `commands_per_second_peak`.
+`warnings` (`time_ms`, `track`, `clip`, `message`), `commands_per_second_peak`,
+`repeat_passes` (how many times each repeat section played) and `time_scale` (the movement
+scale the run was stretched by). The timeline uses the last two to draw the mood as played.
 
 ## 10. Storage
 

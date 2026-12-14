@@ -66,6 +66,7 @@ class BB8MoodDesigner extends HTMLElement {
     this._redo = [];
     this._seed = newSeed();
     this._previewToken = 0;
+    this._fitOnPreview = false;
     this._onBeforeUnload = (event) => {
       if (this._dirty()) event.preventDefault();
     };
@@ -248,8 +249,10 @@ class BB8MoodDesigner extends HTMLElement {
     this._undo = [];
     this._redo = [];
     this._say("");
+    this._timeline.played = null;
     this._renderAll();
     requestAnimationFrame(() => this._timeline.fit());
+    this._fitOnPreview = true; // fit again once the preview says how long repeats play
     this._schedulePreview(0);
   }
 
@@ -318,6 +321,13 @@ class BB8MoodDesigner extends HTMLElement {
       if (token !== this._previewToken) return; // a newer edit is on its way
       this._preview.result = result;
       this._preview.error = "";
+      this._timeline.played = {
+        variant: result.variant, passes: result.repeat_passes, scale: result.time_scale,
+      };
+      if (this._fitOnPreview) {
+        this._fitOnPreview = false;
+        this._timeline.fit();
+      }
     } catch (error) {
       if (token !== this._previewToken) return;
       this._preview.error = `Can't play this yet: ${errorText(error)}`;
@@ -434,6 +444,7 @@ class BB8MoodDesigner extends HTMLElement {
     this._renderAll();
     this._preview.result = null;
     this._preview.error = "";
+    this._timeline.played = null;
   }
 
   // --- rendering -------------------------------------------------------------------
